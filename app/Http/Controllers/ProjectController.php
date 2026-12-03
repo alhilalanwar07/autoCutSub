@@ -1,0 +1,103 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Http\Requests\StoreProjectRequest;
+use App\Models\Project;
+use App\Services\SrtFormatter;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
+use Illuminate\View\View;
+
+class ProjectController extends Controller
+{
+    /**
+     * Display the authenticated user's project history dashboard.
+     */
+    public function index(Request $request): View
+    {
+        $projects = $request->user()
+            ->projects()
+            ->withCount('segments')
+            ->latest('updated_at')
+            ->paginate(12);
+
+        return view('dashboard', [
+            'projects' => $projects,
+        ]);
+    }
+
+    /**
+     * Create a new project and redirect into its isolated editor workspace.
+     */
+    public function store(StoreProjectRequest $request): RedirectResponse
+    {
+        $validated = $request->validated();
+
+        $project = $request->user()->projects()->create([
+            'title' => $validated['title'],
+            'source_filename' => $validated['source_filename'] ?? null,
+            'language' => $validated['language'] ?? 'id',
+            'transcription_mode' => $validated['transcription_mode'] ?? 'auto',
+            'local_model' => $validated['local_model'] ?? 'whisper-small',
+            'cut_settings' => Project::DEFAULT_CUT_SETTINGS,
+            'style_preset' => Project::DEFAULT_STYLE_PRESET,
+            'status' => 'draft',
+        ]);
+
+        return redirect()
+            ->route('projects.editor', $project)
+            ->with('status', 'Proyek berhasil dibuat.');
+    }
+
+    /**
+     * Render the editor workspace for a specific project (served with COOP/COEP headers).
+     */
+    public function editor(Request $request, Project $project): View
+    {
+        Gate::authorize('view', $project);
+
+        $project->load('segments');
+        $presets = $request->user()->subtitleStylePresets()->latest()->get();
+
+        return view('projects.editor', [
+            'project' => $project,
+            'presets' => $presets,
+            'projectPayload' => $project->toEditorPayload(),
+        ]);
+    }
+
+    /**
+     * Export the project's stored subtitle segments as an .srt file download.
+     */
+    public function exportSrt(Project $project, SrtFormatter $formatter): Response
+    {
+        Gate::authorize('view', $project);
+
+        $project->load('segments');
+        $srt = $formatter->format($project->segments);
+        $safeFilename = Str::slug($project->title ?: 'autocutsub-subtitle') ?: 'autocutsub-subtitle';
+
+        return response($srt, 200, [
+            'Content-Type' => 'text/plain; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="'.$safeFilename.'.srt"',
+        ]);
+    }
+
+    /**
+     * Delete a project owned by the authenticated user.
+     */
+    public function destroy(Project $project): RedirectResponse
+    {
+        Gate::authorize('delete', $project);
+
+        $project->delete();
+
+        return redirect()
+            ->route('dashboard')
+            ->with('status', 'Proyek berhasil dihapus.');
+    }
+}

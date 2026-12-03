@@ -1,0 +1,568 @@
+import { FFmpeg } from '@ffmpeg/ffmpeg';
+import ffmpegWorkerUrl from './ffmpegClassWorker?worker&url';
+import { toCoiAssetUrl } from './coiAssetUrl';
+import type { StylePreset, SubtitleSegment, TimeRange } from '../types';
+import { buildAssContent, buildDrawtextFilterScript } from '../subtitles/assBuilder';
+import { normalizeFontFamily } from '../subtitles/srtClient';
+
+export class FfmpegService {
+    private ffmpeg: FFmpeg | null = null;
+    private loadingPromise: Promise<{ multiThread: boolean }> | null = null;
+    private isMultiThread = false;
+    private preferMultiThread = false;
+    private assSupportCache: boolean | null = null;
+    private logCollector: ((message: string) => void) | null = null;
+
+    reset(): void {
+        if (this.ffmpeg) {
+            try {
+                this.ffmpeg.terminate();
+            } catch {
+                // ignore worker termination errors
+            }
+            this.ffmpeg = null;
+        }
+        this.loadingPromise = null;
+        this.isMultiThread = false;
+        this.assSupportCache = null;
+    }
+
+    setPreferMultiThread(enabled: boolean): void {
+        if (this.preferMultiThread === enabled) {
+            return;
+        }
+        this.preferMultiThread = enabled;
+        this.reset();
+    }
+
+    async load(
+        onLog?: (message: string) => void,
+        onStatus?: (message: string) => void
+    ): Promise<{ multiThread: boolean }> {
+        if (this.ffmpeg && this.ffmpeg.loaded) {
+            return { multiThread: this.isMultiThread };
+        }
+
+        if (this.loadingPromise) {
+            return this.loadingPromise;
+        }
+
+        this.loadingPromise = this.initialize(onLog, onStatus);
+
+        try {
+            return await this.loadingPromise;
+        } catch (error) {
+            this.loadingPromise = null;
+            throw error;
+        }
+    }
+
+    private async loadInstanceWithTimeout(
+        instance: FFmpeg,
+        config: { classWorkerURL?: string; coreURL: string; wasmURL: string; workerURL?: string },
+        timeoutMs: number
+    ): Promise<void> {
+        const controller = new AbortController();
+        let timer: ReturnType<typeof setTimeout> | null = null;
+
+        const timeoutPromise = new Promise<never>((_resolve, reject) => {
+            timer = setTimeout(() => {
+                controller.abort();
+                reject(new Error(`Timeout memuat FFmpeg.wasm setelah ${Math.round(timeoutMs / 1000)} detik.`));
+            }, timeoutMs);
+        });
+
+        try {
+            await Promise.race([
+                instance.load(config, { signal: controller.signal }),
+                timeoutPromise,
+            ]);
+        } catch (error) {
+            try {
+                instance.terminate();
+            } catch {
+                // ignore worker termination errors
+            }
+            throw error;
+        } finally {
+            if (timer !== null) {
+                clearTimeout(timer);
+            }
+        }
+    }
+
+    private attachLogListener(instance: FFmpeg, onLog?: (message: string) => void): void {
+        instance.on('log', ({ message }) => {
+            if (this.logCollector) {
+                this.logCollector(message);
+            }
+            if (onLog) {
+                onLog(message);
+            }
+        });
+    }
+
+    private async initialize(
+        onLog?: (message: string) => void,
+        onStatus?: (message: string) => void
+    ): Promise<{ multiThread: boolean }> {
+        const canMultiThread =
+            typeof window !== 'undefined' &&
+            window.crossOriginIsolated === true &&
+            typeof SharedArrayBuffer !== 'undefined';
+
+        const classWorkerURL = toCoiAssetUrl(ffmpegWorkerUrl);
+
+        if (this.preferMultiThread && canMultiThread) {
+            const mtInstance = new FFmpeg();
+            this.attachLogListener(mtInstance, onLog);
+
+            try {
+                onStatus?.('Memuat engine FFmpeg.wasm (Multi-Thread)...');
+                await this.loadInstanceWithTimeout(
+                    mtInstance,
+                    {
+                        classWorkerURL,
+                        coreURL: toCoiAssetUrl('/vendor/ffmpeg/mt/ffmpeg-core.js'),
+                        wasmURL: toCoiAssetUrl('/vendor/ffmpeg/mt/ffmpeg-core.wasm'),
+                        workerURL: toCoiAssetUrl('/vendor/ffmpeg/mt/ffmpeg-core.worker.js'),
+                    },
+                    8_000
+                );
+                this.ffmpeg = mtInstance;
+                this.isMultiThread = true;
+                return { multiThread: true };
+            } catch {
+                onStatus?.('Multi-Thread gagal/timeout, beralih ke engine Stabil (Single-Thread)...');
+            }
+        }
+
+        const stInstance = new FFmpeg();
+        this.attachLogListener(stInstance, onLog);
+        onStatus?.('Memuat engine FFmpeg.wasm (Stabil)...');
+
+        try {
+            await this.loadInstanceWithTimeout(
+                stInstance,
+                {
+                    classWorkerURL,
+                    coreURL: toCoiAssetUrl('/vendor/ffmpeg/st/ffmpeg-core.js'),
+                    wasmURL: toCoiAssetUrl('/vendor/ffmpeg/st/ffmpeg-core.wasm'),
+                },
+                25_000
+            );
+        } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
+            throw new Error(`Gagal memuat engine FFmpeg.wasm: ${detail}`);
+        }
+
+        this.ffmpeg = stInstance;
+        this.isMultiThread = false;
+        return { multiThread: false };
+    }
+
+    async supportsAssFilter(): Promise<boolean> {
+        if (this.assSupportCache !== null) {
+            return this.assSupportCache;
+        }
+
+        await this.load();
+        const ffmpeg = this.requireInstance();
+
+        const lines: string[] = [];
+        this.logCollector = (msg) => lines.push(msg);
+
+        try {
+            await ffmpeg.exec(['-filters']);
+        } catch {
+            // Some builds return non-zero on query commands; log output is still collected
+        } finally {
+            this.logCollector = null;
+        }
+
+        const supported = lines.some((line) => /\s+ass\s+V->V/i.test(line) || /\bass\b.*ASS/i.test(line));
+        this.assSupportCache = supported;
+        return supported;
+    }
+
+    private async hasAudioStream(inputName: string): Promise<boolean> {
+        const ffmpeg = this.requireInstance();
+        const lines: string[] = [];
+        this.logCollector = (msg) => lines.push(msg);
+
+        try {
+            await ffmpeg.exec(['-i', inputName]);
+        } catch {
+            // -i without output exits non-zero by design; logs contain stream details
+        } finally {
+            this.logCollector = null;
+        }
+
+        return lines.some((line) => /Stream\s+#\d+:\d+.*Audio:/i.test(line));
+    }
+
+    async cutVideo(
+        videoFile: File,
+        keptSegments: TimeRange[],
+        originalDuration?: number,
+        onProgress?: (pct: number) => void,
+        onStatus?: (message: string) => void
+    ): Promise<Blob> {
+        if (keptSegments.length === 0) {
+            throw new Error('Tidak ada segmen suara untuk dipertahankan. Turunkan threshold dB atau lewati Auto Cut.');
+        }
+
+        if (
+            keptSegments.length === 1 &&
+            originalDuration &&
+            keptSegments[0].start <= 0.05 &&
+            originalDuration - keptSegments[0].end <= 0.05
+        ) {
+            onProgress?.(100);
+            return videoFile;
+        }
+
+        await this.load(undefined, onStatus);
+        const ffmpeg = this.requireInstance();
+        const ext = this.extractExtension(videoFile.name, 'mp4');
+        const inputName = `cut_input.${ext}`;
+        const outputName = 'cut_output.mp4';
+        const tempFiles: string[] = [inputName, outputName];
+
+        const progressHandler = ({ progress }: { progress: number }) => {
+            onProgress?.(Math.min(99, Math.max(0, Math.round(progress * 100))));
+        };
+        ffmpeg.on('progress', progressHandler);
+
+        try {
+            onStatus?.('Menulis video ke memori browser...');
+            const bytes = new Uint8Array(await videoFile.arrayBuffer());
+            await ffmpeg.writeFile(inputName, bytes);
+
+            onStatus?.('Memeriksa trek audio dan memotong segmen video...');
+            const hasAudio = await this.hasAudioStream(inputName);
+
+            onStatus?.('Memotong & menggabungkan video...');
+            if (keptSegments.length <= 30) {
+                await this.renderConcatBatch(ffmpeg, inputName, outputName, keptSegments, hasAudio, tempFiles);
+            } else {
+                const batchSize = 20;
+                const batchOutputs: string[] = [];
+                const totalBatches = Math.ceil(keptSegments.length / batchSize);
+
+                for (let batchIdx = 0; batchIdx < totalBatches; batchIdx++) {
+                    const slice = keptSegments.slice(batchIdx * batchSize, (batchIdx + 1) * batchSize);
+                    const batchName = `cut_batch_${batchIdx}.mp4`;
+                    tempFiles.push(batchName);
+                    await this.renderConcatBatch(ffmpeg, inputName, batchName, slice, hasAudio, tempFiles, `batch_${batchIdx}`);
+                    batchOutputs.push(batchName);
+                    onProgress?.(Math.min(92, Math.round(((batchIdx + 1) / totalBatches) * 90)));
+                }
+
+                const listScript = batchOutputs.map((name) => `file '${name}'`).join('\n');
+                tempFiles.push('cut_concat_list.txt');
+                await ffmpeg.writeFile('cut_concat_list.txt', new TextEncoder().encode(listScript));
+
+                const exitCode = await ffmpeg.exec([
+                    '-f',
+                    'concat',
+                    '-safe',
+                    '0',
+                    '-i',
+                    'cut_concat_list.txt',
+                    '-c',
+                    'copy',
+                    '-movflags',
+                    '+faststart',
+                    outputName,
+                ]);
+
+                if (exitCode !== 0) {
+                    throw new Error(`FFmpeg gagal menggabungkan batch video (kode ${exitCode}).`);
+                }
+            }
+
+            const data = await ffmpeg.readFile(outputName);
+            onProgress?.(100);
+            return this.toBlob(data, 'video/mp4');
+        } finally {
+            ffmpeg.off('progress', progressHandler);
+            await this.cleanupFiles(ffmpeg, tempFiles);
+        }
+    }
+
+    private async renderConcatBatch(
+        ffmpeg: FFmpeg,
+        inputName: string,
+        outputName: string,
+        segments: TimeRange[],
+        hasAudio: boolean,
+        tempFiles: string[],
+        prefix = 'main'
+    ): Promise<void> {
+        const filterLines: string[] = [];
+        const concatInputs: string[] = [];
+
+        segments.forEach((seg, idx) => {
+            const start = Math.max(0, seg.start).toFixed(3);
+            const end = Math.max(seg.start + 0.05, seg.end).toFixed(3);
+            filterLines.push(`[0:v]trim=start=${start}:end=${end},setpts=PTS-STARTPTS[v${idx}]`);
+            concatInputs.push(`[v${idx}]`);
+
+            if (hasAudio) {
+                filterLines.push(`[0:a]atrim=start=${start}:end=${end},asetpts=PTS-STARTPTS[a${idx}]`);
+                concatInputs.push(`[a${idx}]`);
+            }
+        });
+
+        const n = segments.length;
+        if (hasAudio) {
+            filterLines.push(`${concatInputs.join('')}concat=n=${n}:v=1:a=1[outv][outa]`);
+        } else {
+            filterLines.push(`${concatInputs.join('')}concat=n=${n}:v=1:a=0[outv]`);
+        }
+
+        const scriptName = `filter_${prefix}.txt`;
+        tempFiles.push(scriptName);
+        await ffmpeg.writeFile(scriptName, new TextEncoder().encode(filterLines.join(';\n')));
+
+        const args = [
+            '-i',
+            inputName,
+            '-filter_complex_script',
+            scriptName,
+            '-map',
+            '[outv]',
+        ];
+
+        if (hasAudio) {
+            args.push('-map', '[outa]', '-c:a', 'aac', '-b:a', '128k');
+        }
+
+        args.push(
+            '-c:v',
+            'libx264',
+            '-preset',
+            'ultrafast',
+            '-crf',
+            '23',
+            '-pix_fmt',
+            'yuv420p',
+            '-movflags',
+            '+faststart',
+            outputName
+        );
+
+        const exitCode = await ffmpeg.exec(args);
+        if (exitCode !== 0) {
+            throw new Error(`FFmpeg gagal memproses Auto Cut video (kode ${exitCode}).`);
+        }
+    }
+
+    async extractAudioMp3(
+        videoBlob: Blob,
+        onProgress?: (pct: number) => void,
+        onStatus?: (message: string) => void
+    ): Promise<Blob> {
+        await this.load(undefined, onStatus);
+        const ffmpeg = this.requireInstance();
+        const inputName = 'extract_input.mp4';
+        const outputName = 'extract_audio.mp3';
+        const tempFiles = [inputName, outputName];
+
+        const progressHandler = ({ progress }: { progress: number }) => {
+            onProgress?.(Math.min(99, Math.max(0, Math.round(progress * 100))));
+        };
+        ffmpeg.on('progress', progressHandler);
+
+        try {
+            onStatus?.('Menulis video ke memori browser...');
+            await ffmpeg.writeFile(inputName, new Uint8Array(await videoBlob.arrayBuffer()));
+            onStatus?.('Mengekstrak audio MP3 ringan (16 kHz mono)...');
+            const exitCode = await ffmpeg.exec([
+                '-i',
+                inputName,
+                '-vn',
+                '-ac',
+                '1',
+                '-ar',
+                '16000',
+                '-b:a',
+                '48k',
+                '-f',
+                'mp3',
+                outputName,
+            ]);
+
+            if (exitCode !== 0) {
+                throw new Error(`FFmpeg gagal mengekstrak audio MP3 dari video (kode ${exitCode}).`);
+            }
+
+            const data = await ffmpeg.readFile(outputName);
+            onProgress?.(100);
+            return this.toBlob(data, 'audio/mpeg');
+        } finally {
+            ffmpeg.off('progress', progressHandler);
+            await this.cleanupFiles(ffmpeg, tempFiles);
+        }
+    }
+
+    async burnSubtitles(
+        videoBlob: Blob,
+        segments: SubtitleSegment[],
+        style: StylePreset,
+        dimensions: { width: number; height: number },
+        onProgress?: (pct: number) => void,
+        onStatus?: (message: string) => void
+    ): Promise<Blob> {
+        const nonEmptySegments = segments.filter((s) => s.text.trim() !== '');
+        if (nonEmptySegments.length === 0) {
+            throw new Error('Tambahkan minimal 1 segmen subtitle sebelum burn-in MP4.');
+        }
+
+        await this.load(undefined, onStatus);
+        const ffmpeg = this.requireInstance();
+        const inputName = 'burn_input.mp4';
+        const outputName = 'burn_output.mp4';
+        const tempFiles: string[] = [inputName, outputName, '/fonts/font.ttf'];
+
+        const progressHandler = ({ progress }: { progress: number }) => {
+            onProgress?.(Math.min(99, Math.max(0, Math.round(progress * 100))));
+        };
+        ffmpeg.on('progress', progressHandler);
+
+        try {
+            onStatus?.('Menyiapkan font dan menulis video ke memori browser...');
+            await ffmpeg.createDir('/fonts').catch(() => undefined);
+
+            const fontFamily = normalizeFontFamily(style.fontFamily);
+            const fontWeight = style.bold ? 'Bold' : 'Regular';
+            const fontResponse = await fetch(`/fonts/${fontFamily}-${fontWeight}.ttf`);
+            if (!fontResponse.ok) {
+                throw new Error(`Gagal memuat font lokal /fonts/${fontFamily}-${fontWeight}.ttf`);
+            }
+
+            await ffmpeg.writeFile('/fonts/font.ttf', new Uint8Array(await fontResponse.arrayBuffer()));
+            await ffmpeg.writeFile(inputName, new Uint8Array(await videoBlob.arrayBuffer()));
+
+            onStatus?.('Merender burn-in subtitle MP4...');
+            const hasAudio = await this.hasAudioStream(inputName);
+            const useAss = await this.supportsAssFilter();
+
+            if (useAss) {
+                tempFiles.push('subs.ass');
+                const assText = buildAssContent(nonEmptySegments, style, dimensions.width, dimensions.height);
+                await ffmpeg.writeFile('subs.ass', new TextEncoder().encode(assText));
+
+                const args = [
+                    '-i',
+                    inputName,
+                    '-vf',
+                    'ass=subs.ass:fontsdir=/fonts',
+                    '-c:v',
+                    'libx264',
+                    '-preset',
+                    'ultrafast',
+                    '-crf',
+                    '22',
+                    '-pix_fmt',
+                    'yuv420p',
+                ];
+
+                if (hasAudio) {
+                    args.push('-c:a', 'copy');
+                }
+                args.push('-movflags', '+faststart', outputName);
+
+                const exitCode = await ffmpeg.exec(args);
+                if (exitCode !== 0) {
+                    throw new Error(`FFmpeg gagal melakukan burn-in subtitle ASS (kode ${exitCode}).`);
+                }
+            } else {
+                const { filterScript, textFiles } = buildDrawtextFilterScript(
+                    nonEmptySegments,
+                    style,
+                    dimensions.width,
+                    dimensions.height
+                );
+
+                for (const tf of textFiles) {
+                    tempFiles.push(tf.filename);
+                    await ffmpeg.writeFile(tf.filename, new TextEncoder().encode(tf.content));
+                }
+
+                tempFiles.push('filter_drawtext.txt');
+                await ffmpeg.writeFile('filter_drawtext.txt', new TextEncoder().encode(filterScript));
+
+                const args = [
+                    '-i',
+                    inputName,
+                    '-filter_complex_script',
+                    'filter_drawtext.txt',
+                    '-map',
+                    '[outv]',
+                ];
+
+                if (hasAudio) {
+                    args.push('-map', '0:a', '-c:a', 'copy');
+                }
+
+                args.push(
+                    '-c:v',
+                    'libx264',
+                    '-preset',
+                    'ultrafast',
+                    '-crf',
+                    '22',
+                    '-pix_fmt',
+                    'yuv420p',
+                    '-movflags',
+                    '+faststart',
+                    outputName
+                );
+
+                const exitCode = await ffmpeg.exec(args);
+                if (exitCode !== 0) {
+                    throw new Error(`FFmpeg gagal melakukan burn-in subtitle drawtext (kode ${exitCode}).`);
+                }
+            }
+
+            const data = await ffmpeg.readFile(outputName);
+            onProgress?.(100);
+            return this.toBlob(data, 'video/mp4');
+        } finally {
+            ffmpeg.off('progress', progressHandler);
+            await this.cleanupFiles(ffmpeg, tempFiles);
+        }
+    }
+
+    private requireInstance(): FFmpeg {
+        if (!this.ffmpeg) {
+            throw new Error('FFmpeg.wasm belum dimuat.');
+        }
+        return this.ffmpeg;
+    }
+
+    private toBlob(data: Uint8Array | string, mimeType: string): Blob {
+        if (typeof data === 'string') {
+            return new Blob([data], { type: mimeType });
+        }
+
+        const copy = new Uint8Array(data.byteLength);
+        copy.set(data);
+        return new Blob([copy.buffer], { type: mimeType });
+    }
+
+    private extractExtension(filename: string, fallback: string): string {
+        const match = /\.([a-zA-Z0-9]{2,5})$/.exec(filename);
+        return match ? match[1].toLowerCase() : fallback;
+    }
+
+    private async cleanupFiles(ffmpeg: FFmpeg, files: string[]): Promise<void> {
+        for (const file of files) {
+            await ffmpeg.deleteFile(file).catch(() => undefined);
+        }
+    }
+}
+
+export const ffmpegService = new FfmpegService();
