@@ -32,12 +32,12 @@ php artisan serve
 ## Pengujian
 
 ```bash
-npx tsc --noEmit
+npm run check
+php vendor/bin/pint --test
 php artisan test
 ```
 
 ## Dokumentasi Proyek
 
-- [Garis Besar Proyek](PLAN_OUTLINE.md)
-- [Rencana Teknis Detail](TECHNICAL_PLAN.md)
 - [Panduan Deploy Shared Hosting Hostinger](DEPLOY_HOSTINGER.md)
+- [Dokumen Audit Kesiapan Produksi](PRODUCTION_AUDIT.md)

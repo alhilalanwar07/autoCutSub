@@ -10,7 +10,7 @@ import {
     computeOverlayStyle,
     getOverlayPositionClass,
 } from '../subtitles/overlayStyle';
-import { SegmentHistory, cloneSegments, validateSegment } from '../subtitles/segmentHistory';
+import { SegmentHistory, validateSegment } from '../subtitles/segmentHistory';
 import { buildSrt, formatDisplayTime, normalizeFontFamily } from '../subtitles/srtClient';
 import { mergeAdjacentSegments, parseSrt, replaceInSegments, splitSegment } from '../subtitles/srtParser';
 import type {
@@ -1442,5 +1442,3 @@ export function createEditorComponent(): EditorState {
         },
     };
 }
-
-export { cloneSegments };
