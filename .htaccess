@@ -1,0 +1,44 @@
+<IfModule mod_negotiation.c>
+    Options -MultiViews -Indexes
+</IfModule>
+
+<IfModule !mod_negotiation.c>
+    Options -Indexes
+</IfModule>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block direct web access to dotfiles (.env, .git, .htaccess, etc.)
+    RewriteCond %{REQUEST_URI} (^|/)\.[^/]+
+    RewriteRule ^ - [F,L]
+
+    # Block direct web access to sensitive Laravel directories
+    RewriteRule ^(app|bootstrap|config|database|node_modules|resources|routes|scripts|storage|tests|vendor)(/|$) - [F,L]
+
+    # Block direct web access to sensitive root files
+    RewriteRule ^(artisan|composer\.json|composer\.lock|package\.json|package-lock\.json|phpunit\.xml|postcss\.config\.js|tailwind\.config\.js|vite\.config\.js|tsconfig\.json|.*\.md|.*\.sqlite.*)$ - [F,L]
+
+    # Handle Authorization Header
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+    # Handle X-XSRF-Token Header
+    RewriteCond %{HTTP:x-xsrf-token} .
+    RewriteRule .* - [E=HTTP_X_XSRF_TOKEN:%{HTTP:X-XSRF-Token}]
+
+    # Route all valid requests transparently into public/
+    RewriteCond %{REQUEST_URI} !^/public/
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
+
+# Defense-in-depth block for sensitive root files
+<FilesMatch "^(?:\.env.*|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml|tsconfig\.json|artisan|.*\.sqlite.*)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
