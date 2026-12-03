@@ -1,30 +1,57 @@
 @php
     $filters = $filters ?? ['q' => '', 'status' => ''];
     $hasActiveFilter = ($filters['q'] ?? '') !== '' || ($filters['status'] ?? '') !== '';
+    $hasFormErrors = $errors->hasAny(['title', 'language', 'transcription_mode', 'local_model']);
     $statusBadgeClasses = [
-        'draft' => 'border-slate-700 bg-slate-800 text-slate-200',
+        'draft' => 'border-slate-700 bg-slate-800/90 text-slate-200',
         'cut_ready' => 'border-amber-500/30 bg-amber-500/10 text-amber-300',
         'subtitled' => 'border-indigo-500/30 bg-indigo-500/10 text-indigo-300',
         'exported' => 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
     ];
+    $formatDuration = function (?float $seconds): string {
+        if ($seconds === null || $seconds <= 0) {
+            return '--:--';
+        }
+        $mins = (int) floor($seconds / 60);
+        $secs = (int) round($seconds % 60);
+        if ($secs === 60) {
+            $mins += 1;
+            $secs = 0;
+        }
+        return sprintf('%02d:%02d', $mins, $secs);
+    };
 @endphp
 
 <x-app-layout>
-    <x-slot name="header">
-        <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-                <h2 class="text-xl font-semibold leading-tight text-white">
-                    Dasbor Proyek AutoCutSub
-                </h2>
-                <p class="mt-1 text-sm text-slate-300">
-                    Video besar tetap di browser Anda; riwayat subtitle <code class="rounded bg-slate-800 px-1 py-0.5 text-xs text-indigo-300">.srt</code>, parameter cut, dan preset gaya tersimpan aman di database.
-                </p>
-            </div>
-        </div>
-    </x-slot>
-
-    <div class="py-8">
+    <div x-data="{ showCreatePanel: @js($hasFormErrors) }" class="py-6 sm:py-8">
         <div class="mx-auto max-w-7xl space-y-6 px-4 sm:px-6 lg:px-8">
+            <!-- Studio Hub Hero Bar -->
+            <section class="flex flex-col gap-4 rounded-2xl border border-slate-800 bg-gradient-to-br from-[#0F172A] via-[#0B1221] to-[#070B14] p-5 shadow-lg sm:flex-row sm:items-center sm:justify-between sm:p-6">
+                <div>
+                    <span class="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-300">
+                        Project Studio Hub
+                    </span>
+                    <h1 class="mt-2 text-xl font-bold tracking-tight text-white sm:text-2xl">
+                        Ruang Kerja Video Editor Anda
+                    </h1>
+                    <p class="mt-1 max-w-2xl text-xs leading-relaxed text-slate-300 sm:text-sm">
+                        Video besar diproses 100% di browser Anda; riwayat proyek, segmen <code class="rounded bg-slate-800 px-1 py-0.5 text-xs text-indigo-300">.srt</code>, parameter cut, dan preset gaya tersimpan aman.
+                    </p>
+                </div>
+
+                <button
+                    type="button"
+                    @click="showCreatePanel = !showCreatePanel"
+                    :aria-expanded="showCreatePanel.toString()"
+                    class="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-indigo-600/25 transition hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 md:hidden"
+                >
+                    <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                        <path d="M10.75 4.75a.75.75 0 00-1.5 0v4.5h-4.5a.75.75 0 000 1.5h4.5v4.5a.75.75 0 001.5 0v-4.5h4.5a.75.75 0 000-1.5h-4.5v-4.5z" />
+                    </svg>
+                    <span x-text="showCreatePanel ? 'Tutup Form' : 'Proyek Baru'"></span>
+                </button>
+            </section>
+
             @if (session('status'))
                 <div
                     role="status"
@@ -34,14 +61,21 @@
                 </div>
             @endif
 
-            <!-- Buat Proyek Baru -->
-            <section class="rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-sm">
-                <h3 class="text-base font-semibold text-white">Buat Proyek Baru</h3>
-                <p class="mt-1 text-sm text-slate-300">
-                    Mulai proyek baru untuk menjalankan Auto Cut No Voice dan Auto Subtitle Hybrid.
-                </p>
+            <!-- Buat Proyek Baru (Selalu tampil di md:, toggleable di mobile) -->
+            <section
+                :class="showCreatePanel ? 'block' : 'hidden md:block'"
+                class="rounded-2xl border border-slate-800 bg-[#0D1424] p-5 shadow-sm sm:p-6"
+            >
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h2 class="text-base font-semibold text-white">Buat Proyek Baru</h2>
+                        <p class="mt-0.5 text-xs text-slate-300 sm:text-sm">
+                            Siapkan workspace NLE untuk Auto Cut No Voice dan Auto Subtitle Hybrid.
+                        </p>
+                    </div>
+                </div>
 
-                <form method="POST" action="{{ route('projects.store') }}" class="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                <form method="POST" action="{{ route('projects.store') }}" class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
                     @csrf
 
                     <div class="sm:col-span-2">
@@ -117,18 +151,18 @@
                 </form>
             </section>
 
-            <!-- Daftar Riwayat Proyek + Pencarian & Filter -->
-            <section class="rounded-2xl border border-slate-800 bg-slate-900 shadow-sm">
-                <div class="flex flex-col gap-4 border-b border-slate-800 px-6 py-4 lg:flex-row lg:items-end lg:justify-between">
+            <!-- Galeri Studio Proyek + Pencarian & Filter -->
+            <section class="rounded-2xl border border-slate-800 bg-[#0D1424] shadow-sm">
+                <div class="flex flex-col gap-4 border-b border-slate-800 px-5 py-4 sm:px-6 lg:flex-row lg:items-end lg:justify-between">
                     <div>
-                        <h3 class="text-base font-semibold text-white">Riwayat Proyek &amp; Subtitle</h3>
+                        <h2 class="text-base font-semibold text-white">Riwayat Proyek &amp; Subtitle</h2>
                         <p class="mt-0.5 text-xs text-slate-300">
                             Menampilkan <span class="font-semibold text-white">{{ $projects->count() }}</span> dari <span class="font-semibold text-white">{{ $projects->total() }}</span> proyek
                         </p>
                     </div>
 
                     <form method="GET" action="{{ route('dashboard') }}" class="flex flex-wrap items-end gap-2.5">
-                        <div class="min-w-[200px] flex-1 sm:flex-none">
+                        <div class="min-w-[190px] flex-1 sm:flex-none">
                             <label for="filter-q" class="block text-[11px] font-semibold uppercase tracking-wide text-slate-300">
                                 Cari Judul / File
                             </label>
@@ -187,144 +221,92 @@
                         </p>
                     </div>
                 @else
-                    <!-- Mobile Cards (< 768px) -->
-                    <div class="grid gap-3 p-4 md:hidden">
+                    <!-- Studio Card Grid: 1 kolom HP, 2 kolom Tablet, 3 kolom Laptop/Desktop -->
+                    <div class="grid gap-4 p-4 sm:grid-cols-2 sm:p-6 lg:grid-cols-3">
                         @foreach ($projects as $project)
                             @php($badgeClass = $statusBadgeClasses[$project->status] ?? $statusBadgeClasses['draft'])
-                            <article class="space-y-3 rounded-xl border border-slate-800 bg-slate-950/80 p-4">
-                                <div class="flex items-start justify-between gap-2">
-                                    <div class="min-w-0">
-                                        <h4 class="truncate text-sm font-semibold text-white">{{ $project->title }}</h4>
-                                        <p class="mt-0.5 truncate text-xs text-slate-400">
-                                            {{ $project->source_filename ?: 'File video lokal belum dipilih' }}
-                                        </p>
+                            <article class="group flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#070B14] transition hover:border-indigo-500/40">
+                                <!-- Visual 16:9 Studio Thumbnail Header -->
+                                <a
+                                    href="{{ route('projects.editor', $project) }}"
+                                    class="relative flex aspect-video items-center justify-center overflow-hidden border-b border-slate-800/80 bg-gradient-to-br from-slate-900 via-[#0B1120] to-indigo-950/30 p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                                >
+                                    <div class="flex flex-col items-center gap-2 text-center">
+                                        <span class="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-300 transition group-hover:scale-105 group-hover:bg-indigo-600 group-hover:text-white">
+                                            <svg class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                                                <path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z" />
+                                            </svg>
+                                        </span>
+                                        <span class="max-w-[220px] truncate text-xs font-medium text-slate-300">
+                                            {{ $project->source_filename ?: 'Siap pilih video lokal' }}
+                                        </span>
                                     </div>
-                                    <span class="inline-flex shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold {{ $badgeClass }}">
+
+                                    <span class="absolute left-3 top-3 inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-semibold backdrop-blur {{ $badgeClass }}">
                                         {{ $project->status }}
                                     </span>
-                                </div>
 
-                                <div class="flex flex-wrap items-center gap-2 text-xs text-slate-300">
-                                    <span class="rounded bg-slate-800 px-2 py-0.5 font-medium text-slate-200">
-                                        {{ $project->transcription_source }}
+                                    <span class="absolute bottom-2.5 right-3 rounded bg-slate-950/85 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-200">
+                                        {{ $formatDuration($project->cut_duration_seconds ?? $project->source_duration_seconds) }}
                                     </span>
-                                    <span class="rounded bg-indigo-500/15 px-2 py-0.5 font-medium text-indigo-300">
-                                        {{ strtoupper($project->language) }}
-                                    </span>
-                                    <span>{{ $project->segments_count }} segmen</span>
-                                    <span class="text-slate-400">&bull; {{ $project->updated_at?->diffForHumans() }}</span>
-                                </div>
+                                </a>
 
-                                <div class="grid grid-cols-3 gap-2 pt-1">
-                                    <a
-                                        href="{{ route('projects.editor', $project) }}"
-                                        class="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-indigo-600 px-3 py-2 text-center text-xs font-semibold text-white transition hover:bg-indigo-500"
-                                    >
-                                        Editor
-                                    </a>
-                                    <a
-                                        href="{{ route('projects.export.srt', $project) }}"
-                                        class="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-center text-xs font-semibold text-slate-200 transition hover:bg-slate-700"
-                                    >
-                                        .SRT
-                                    </a>
-                                    <button
-                                        type="button"
-                                        x-data=""
-                                        @click="$dispatch('open-confirm-modal', {
-                                            title: 'Hapus Proyek',
-                                            message: @js('Hapus proyek "' . $project->title . '" beserta seluruh segmen subtitle-nya?'),
-                                            confirmText: 'Ya, Hapus',
-                                            action: @js(route('projects.destroy', $project)),
-                                            method: 'DELETE'
-                                        })"
-                                        class="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20"
-                                    >
-                                        Hapus
-                                    </button>
+                                <!-- Metadata & Aksi -->
+                                <div class="flex flex-1 flex-col justify-between gap-3 p-4">
+                                    <div>
+                                        <h3 class="truncate text-sm font-semibold text-white">
+                                            {{ $project->title }}
+                                        </h3>
+
+                                        <div class="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+                                            <span class="rounded bg-slate-800 px-2 py-0.5 font-medium text-slate-200">
+                                                {{ $project->transcription_source }}
+                                            </span>
+                                            <span class="rounded bg-indigo-500/15 px-2 py-0.5 font-medium text-indigo-300">
+                                                {{ strtoupper($project->language) }}
+                                            </span>
+                                            <span class="text-slate-300">
+                                                {{ $project->segments_count }} segmen
+                                            </span>
+                                        </div>
+
+                                        <p class="mt-2 text-[11px] text-slate-400">
+                                            Diperbarui {{ $project->updated_at?->diffForHumans() }}
+                                        </p>
+                                    </div>
+
+                                    <div class="flex items-center gap-2 pt-1">
+                                        <a
+                                            href="{{ route('projects.editor', $project) }}"
+                                            class="inline-flex min-h-[42px] flex-1 items-center justify-center rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 sm:min-h-[36px]"
+                                        >
+                                            Buka Editor
+                                        </a>
+                                        <a
+                                            href="{{ route('projects.export.srt', $project) }}"
+                                            class="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 sm:min-h-[36px]"
+                                        >
+                                            Unduh .SRT
+                                        </a>
+                                        <button
+                                            type="button"
+                                            x-data=""
+                                            @click="$dispatch('open-confirm-modal', {
+                                                title: 'Hapus Proyek',
+                                                message: @js('Hapus proyek "' . $project->title . '" beserta seluruh segmen subtitle-nya?'),
+                                                confirmText: 'Ya, Hapus',
+                                                action: @js(route('projects.destroy', $project)),
+                                                method: 'DELETE'
+                                            })"
+                                            aria-label="{{ 'Hapus proyek ' . $project->title }}"
+                                            class="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 sm:min-h-[36px]"
+                                        >
+                                            Hapus
+                                        </button>
+                                    </div>
                                 </div>
                             </article>
                         @endforeach
-                    </div>
-
-                    <!-- Desktop Table (>= 768px) -->
-                    <div class="hidden overflow-x-auto md:block">
-                        <table class="min-w-full divide-y divide-slate-800 text-sm">
-                            <thead class="bg-slate-950/70 text-left text-xs font-semibold uppercase tracking-wider text-slate-300">
-                                <tr>
-                                    <th class="px-6 py-3.5">Proyek</th>
-                                    <th class="px-6 py-3.5">Sumber &amp; Bahasa</th>
-                                    <th class="px-6 py-3.5">Segmen SRT</th>
-                                    <th class="px-6 py-3.5">Status</th>
-                                    <th class="px-6 py-3.5">Diperbarui</th>
-                                    <th class="px-6 py-3.5 text-right">Aksi</th>
-                                </tr>
-                            </thead>
-                            <tbody class="divide-y divide-slate-800/80 bg-slate-900">
-                                @foreach ($projects as $project)
-                                    @php($badgeClass = $statusBadgeClasses[$project->status] ?? $statusBadgeClasses['draft'])
-                                    <tr class="transition hover:bg-slate-800/40">
-                                        <td class="px-6 py-4">
-                                            <div class="font-semibold text-white">{{ $project->title }}</div>
-                                            <div class="mt-0.5 text-xs text-slate-400">
-                                                {{ $project->source_filename ?: 'File video lokal belum dipilih' }}
-                                            </div>
-                                        </td>
-                                        <td class="px-6 py-4">
-                                            <div class="flex flex-wrap items-center gap-1.5">
-                                                <span class="inline-flex rounded-md bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-200">
-                                                    {{ $project->transcription_source }}
-                                                </span>
-                                                <span class="inline-flex rounded-md bg-indigo-500/15 px-2 py-0.5 text-xs font-medium text-indigo-300">
-                                                    {{ strtoupper($project->language) }}
-                                                </span>
-                                            </div>
-                                        </td>
-                                        <td class="px-6 py-4 text-slate-200">
-                                            {{ $project->segments_count }} segmen
-                                        </td>
-                                        <td class="px-6 py-4">
-                                            <span class="inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold {{ $badgeClass }}">
-                                                {{ $project->status }}
-                                            </span>
-                                        </td>
-                                        <td class="px-6 py-4 text-xs text-slate-300">
-                                            {{ $project->updated_at?->diffForHumans() }}
-                                        </td>
-                                        <td class="px-6 py-4 text-right">
-                                            <div class="inline-flex items-center gap-2">
-                                                <a
-                                                    href="{{ route('projects.editor', $project) }}"
-                                                    class="inline-flex min-h-[34px] items-center rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
-                                                >
-                                                    Buka Editor
-                                                </a>
-                                                <a
-                                                    href="{{ route('projects.export.srt', $project) }}"
-                                                    class="inline-flex min-h-[34px] items-center rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
-                                                >
-                                                    Unduh .SRT
-                                                </a>
-                                                <button
-                                                    type="button"
-                                                    x-data=""
-                                                    @click="$dispatch('open-confirm-modal', {
-                                                        title: 'Hapus Proyek',
-                                                        message: @js('Hapus proyek "' . $project->title . '" beserta seluruh segmen subtitle-nya?'),
-                                                        confirmText: 'Ya, Hapus',
-                                                        action: @js(route('projects.destroy', $project)),
-                                                        method: 'DELETE'
-                                                    })"
-                                                    class="inline-flex min-h-[34px] items-center rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
-                                                >
-                                                    Hapus
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
                     </div>
 
                     @if ($projects->hasPages())

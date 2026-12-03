@@ -1,5 +1,70 @@
 import type { CutSettings, SilenceAnalysisResult, TimeRange } from '../types';
 
+const PERMISSION_READ_ERROR_MESSAGE =
+    'Berkas tidak dapat dibaca oleh browser (NotReadableError). Pastikan video tersimpan penuh secara lokal di perangkat (bukan OneDrive, Google Drive, atau Galeri Cloud) dan tidak sedang dibuka oleh aplikasi lain, lalu pilih ulang berkasnya.';
+
+export class AudioReadError extends Error {
+    public readonly code: 'permission' | 'decode' | 'unknown';
+
+    constructor(message: string, code: 'permission' | 'decode' | 'unknown' = 'unknown') {
+        super(message);
+        this.name = 'AudioReadError';
+        this.code = code;
+    }
+}
+
+export function isFilePermissionOrReadError(error: unknown): boolean {
+    if (error instanceof AudioReadError) {
+        return error.code === 'permission';
+    }
+    if (error instanceof DOMException) {
+        return error.name === 'NotReadableError' || error.name === 'SecurityError';
+    }
+    if (error instanceof Error) {
+        return /(could not be read|permission|notreadableerror|requested file)/i.test(error.message);
+    }
+    return false;
+}
+
+export async function readBlobToArrayBuffer(blob: Blob): Promise<ArrayBuffer> {
+    try {
+        if (typeof blob.arrayBuffer === 'function') {
+            return await blob.arrayBuffer();
+        }
+    } catch (primaryErr) {
+        if (typeof FileReader === 'undefined') {
+            if (isFilePermissionOrReadError(primaryErr)) {
+                throw new AudioReadError(PERMISSION_READ_ERROR_MESSAGE, 'permission');
+            }
+            throw primaryErr;
+        }
+    }
+
+    if (typeof FileReader !== 'undefined') {
+        return new Promise<ArrayBuffer>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+                if (reader.result instanceof ArrayBuffer) {
+                    resolve(reader.result);
+                } else {
+                    reject(new AudioReadError('Hasil pembacaan berkas bukan ArrayBuffer.', 'unknown'));
+                }
+            };
+            reader.onerror = () => {
+                const err = reader.error;
+                if (isFilePermissionOrReadError(err)) {
+                    reject(new AudioReadError(PERMISSION_READ_ERROR_MESSAGE, 'permission'));
+                } else {
+                    reject(new AudioReadError(err?.message || 'Gagal membaca isi berkas lokal.', 'unknown'));
+                }
+            };
+            reader.readAsArrayBuffer(blob);
+        });
+    }
+
+    throw new AudioReadError('Browser tidak mendukung pembacaan berkas biner.', 'unknown');
+}
+
 function createAudioContext(): AudioContext {
     const Ctor =
         window.AudioContext ||
@@ -73,11 +138,18 @@ export async function decodeVideoAudio(file: Blob): Promise<{
     channelData: Float32Array;
     peaks: Float32Array;
 }> {
+    const arrayBuffer = await readBlobToArrayBuffer(file);
     const ctx = createAudioContext();
 
     try {
-        const arrayBuffer = await file.arrayBuffer();
-        const decoded = await ctx.decodeAudioData(arrayBuffer);
+        const decoded = await ctx.decodeAudioData(arrayBuffer).catch((err: unknown) => {
+            if (isFilePermissionOrReadError(err)) {
+                throw new AudioReadError(PERMISSION_READ_ERROR_MESSAGE, 'permission');
+            }
+            const msg =
+                err instanceof Error ? err.message : 'Format audio video tidak didukung Web Audio API.';
+            throw new AudioReadError(msg, 'decode');
+        });
         const channelData = mixToMono(decoded);
         const peaks = buildWaveformPeaks(channelData, decoded.duration);
 
@@ -297,11 +369,17 @@ export function drawWaveform(
 }
 
 export async function extractPcm16kMono(videoOrAudioBlob: Blob): Promise<Float32Array> {
+    const arrayBuffer = await readBlobToArrayBuffer(videoOrAudioBlob);
     const ctx = createAudioContext();
 
     try {
-        const arrayBuffer = await videoOrAudioBlob.arrayBuffer();
-        const decoded = await ctx.decodeAudioData(arrayBuffer);
+        const decoded = await ctx.decodeAudioData(arrayBuffer).catch((err: unknown) => {
+            if (isFilePermissionOrReadError(err)) {
+                throw new AudioReadError(PERMISSION_READ_ERROR_MESSAGE, 'permission');
+            }
+            const msg = err instanceof Error ? err.message : 'Gagal mendekode audio untuk Whisper lokal.';
+            throw new AudioReadError(msg, 'decode');
+        });
         const targetSampleRate = 16_000;
         const frameCount = Math.max(1, Math.ceil(decoded.duration * targetSampleRate));
         const offline = new OfflineAudioContext(1, frameCount, targetSampleRate);

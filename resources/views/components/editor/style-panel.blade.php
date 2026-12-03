@@ -1,33 +1,36 @@
-<section id="editor-style-mount" class="space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-5 shadow-sm">
-    <div class="flex items-center justify-between border-b border-slate-800 pb-3">
-        <h3 class="text-sm font-semibold text-white">Gaya Subtitle &amp; Preset</h3>
-        <span class="text-xs text-slate-300" x-text="presets.length + ' preset tersimpan'"></span>
+<section id="editor-style-mount" class="space-y-4 p-3.5 sm:p-4">
+    <div class="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
+        <div>
+            <span class="text-[10px] font-semibold uppercase tracking-wider text-indigo-400">Inspector Gaya</span>
+            <h3 class="text-sm font-semibold text-white">Tampilan &amp; Preset Subtitle</h3>
+        </div>
+        <span class="text-[11px] text-slate-300" x-text="presets.length + ' preset'"></span>
     </div>
 
     <!-- Template Gaya Bawaan -->
     <div class="space-y-1.5">
         <span class="block text-[11px] font-semibold uppercase tracking-wide text-slate-300">Template Cepat</span>
-        <div class="flex flex-wrap gap-2">
+        <div class="flex flex-wrap gap-1.5">
             <template x-for="tpl in builtInPresets" :key="tpl.id">
                 <button
                     type="button"
                     @click="applyBuiltInPreset(tpl)"
                     :title="tpl.description"
-                    class="inline-flex min-h-[36px] items-center rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 sm:min-h-[30px]"
+                    class="inline-flex min-h-[34px] items-center rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 sm:min-h-[28px]"
                     x-text="tpl.name"
                 ></button>
             </template>
         </div>
     </div>
 
-    <!-- Preset Chips Tersimpan Pengguna -->
-    <div class="flex flex-wrap gap-2" x-show="presets.length > 0">
+    <!-- Preset Tersimpan Pengguna -->
+    <div class="flex flex-wrap gap-1.5" x-show="presets.length > 0">
         <template x-for="preset in presets" :key="preset.id">
-            <div class="inline-flex items-center overflow-hidden rounded-lg border border-slate-700 bg-slate-950 text-xs">
+            <div class="inline-flex items-center overflow-hidden rounded-lg border border-slate-700 bg-slate-950 text-[11px]">
                 <button
                     type="button"
                     @click="applySavedPreset(preset)"
-                    class="min-h-[36px] px-2.5 py-1 font-medium text-slate-200 transition hover:bg-slate-800 sm:min-h-[30px]"
+                    class="min-h-[34px] px-2.5 py-1 font-medium text-slate-200 transition hover:bg-slate-800 sm:min-h-[28px]"
                     x-text="preset.name"
                 ></button>
                 <button
@@ -35,7 +38,7 @@
                     @click="deletePreset(preset.id)"
                     :aria-label="'Hapus preset ' + preset.name"
                     title="Hapus preset"
-                    class="min-h-[36px] border-l border-slate-800 px-2 py-1 text-rose-300 transition hover:bg-rose-500/20 sm:min-h-[30px]"
+                    class="min-h-[34px] border-l border-slate-800 px-2 py-1 text-rose-300 transition hover:bg-rose-500/20 sm:min-h-[28px]"
                 >
                     <span aria-hidden="true">&times;</span>
                 </button>
@@ -44,7 +47,7 @@
     </div>
 
     <!-- Controls Gaya -->
-    <div class="grid grid-cols-2 gap-3 text-xs">
+    <div class="grid grid-cols-2 gap-2.5 text-xs">
         <div>
             <label for="style-font-family" class="block text-[11px] font-semibold text-slate-300">Font</label>
             <select
@@ -52,7 +55,7 @@
                 name="font_family"
                 x-model="project.style_preset.fontFamily"
                 @change="scheduleSaveProject()"
-                class="mt-1 block min-h-[38px] w-full rounded-lg border-slate-700 bg-slate-950 text-xs text-slate-100"
+                class="mt-1 block min-h-[36px] w-full rounded-lg border-slate-700 bg-slate-950 text-xs text-slate-100"
             >
                 <option value="Poppins">Poppins</option>
                 <option value="Lato">Lato</option>
@@ -60,24 +63,66 @@
         </div>
 
         <div>
-            <label for="style-position" class="block text-[11px] font-semibold text-slate-300">Posisi</label>
-            <select
-                id="style-position"
-                name="position"
-                x-model="project.style_preset.position"
-                @change="scheduleSaveProject()"
-                class="mt-1 block min-h-[38px] w-full rounded-lg border-slate-700 bg-slate-950 text-xs text-slate-100"
-            >
-                <option value="bottom">Bawah</option>
-                <option value="middle">Tengah</option>
-                <option value="top">Atas</option>
-            </select>
+            <span class="block text-[11px] font-semibold text-slate-300">Posisi</span>
+            <div class="mt-1 grid grid-cols-3 gap-1 rounded-lg border border-slate-700 bg-slate-950 p-0.5">
+                <div>
+                    <input
+                        id="style-pos-top"
+                        name="position"
+                        type="radio"
+                        value="top"
+                        x-model="project.style_preset.position"
+                        @change="scheduleSaveProject()"
+                        class="peer sr-only"
+                    >
+                    <label
+                        for="style-pos-top"
+                        class="flex min-h-[30px] cursor-pointer items-center justify-center rounded text-[11px] font-medium text-slate-300 transition peer-checked:bg-indigo-600 peer-checked:text-white"
+                    >
+                        Atas
+                    </label>
+                </div>
+                <div>
+                    <input
+                        id="style-pos-middle"
+                        name="position"
+                        type="radio"
+                        value="middle"
+                        x-model="project.style_preset.position"
+                        @change="scheduleSaveProject()"
+                        class="peer sr-only"
+                    >
+                    <label
+                        for="style-pos-middle"
+                        class="flex min-h-[30px] cursor-pointer items-center justify-center rounded text-[11px] font-medium text-slate-300 transition peer-checked:bg-indigo-600 peer-checked:text-white"
+                    >
+                        Tengah
+                    </label>
+                </div>
+                <div>
+                    <input
+                        id="style-pos-bottom"
+                        name="position"
+                        type="radio"
+                        value="bottom"
+                        x-model="project.style_preset.position"
+                        @change="scheduleSaveProject()"
+                        class="peer sr-only"
+                    >
+                    <label
+                        for="style-pos-bottom"
+                        class="flex min-h-[30px] cursor-pointer items-center justify-center rounded text-[11px] font-medium text-slate-300 transition peer-checked:bg-indigo-600 peer-checked:text-white"
+                    >
+                        Bawah
+                    </label>
+                </div>
+            </div>
         </div>
 
         <div>
             <label for="style-font-size" class="flex justify-between text-[11px] font-semibold text-slate-300">
                 <span>Ukuran Font</span>
-                <span x-text="project.style_preset.fontSize + 'px'"></span>
+                <span class="font-mono text-indigo-300" x-text="project.style_preset.fontSize + 'px'"></span>
             </label>
             <input
                 id="style-font-size"
@@ -87,14 +132,14 @@
                 max="64"
                 x-model.number="project.style_preset.fontSize"
                 @input="scheduleSaveProject()"
-                class="mt-2 w-full accent-indigo-500"
+                class="nle-slider mt-1 w-full accent-indigo-500"
             >
         </div>
 
         <div>
             <label for="style-margin-v" class="flex justify-between text-[11px] font-semibold text-slate-300">
                 <span>Margin Vertikal</span>
-                <span x-text="project.style_preset.marginV + 'px'"></span>
+                <span class="font-mono text-indigo-300" x-text="project.style_preset.marginV + 'px'"></span>
             </label>
             <input
                 id="style-margin-v"
@@ -104,14 +149,14 @@
                 max="140"
                 x-model.number="project.style_preset.marginV"
                 @input="scheduleSaveProject()"
-                class="mt-2 w-full accent-indigo-500"
+                class="nle-slider mt-1 w-full accent-indigo-500"
             >
         </div>
 
         <div>
             <label for="style-outline-width" class="flex justify-between text-[11px] font-semibold text-slate-300">
                 <span>Tebal Outline</span>
-                <span x-text="project.style_preset.outlineWidth + 'px'"></span>
+                <span class="font-mono text-indigo-300" x-text="project.style_preset.outlineWidth + 'px'"></span>
             </label>
             <input
                 id="style-outline-width"
@@ -121,14 +166,14 @@
                 max="8"
                 x-model.number="project.style_preset.outlineWidth"
                 @input="scheduleSaveProject()"
-                class="mt-2 w-full accent-indigo-500"
+                class="nle-slider mt-1 w-full accent-indigo-500"
             >
         </div>
 
         <div>
             <label for="style-bg-opacity" class="flex justify-between text-[11px] font-semibold text-slate-300">
                 <span>Opasitas Latar</span>
-                <span x-text="Math.round(project.style_preset.backgroundOpacity * 100) + '%'"></span>
+                <span class="font-mono text-indigo-300" x-text="Math.round(project.style_preset.backgroundOpacity * 100) + '%'"></span>
             </label>
             <input
                 id="style-bg-opacity"
@@ -139,12 +184,12 @@
                 step="0.05"
                 x-model.number="project.style_preset.backgroundOpacity"
                 @input="scheduleSaveProject()"
-                class="mt-2 w-full accent-indigo-500"
+                class="nle-slider mt-1 w-full accent-indigo-500"
             >
         </div>
 
-        <div class="flex flex-wrap items-center gap-3">
-            <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2.5">
+            <div class="flex items-center gap-1.5">
                 <label for="style-primary-color" class="text-[11px] font-semibold text-slate-300">Teks</label>
                 <input
                     id="style-primary-color"
@@ -152,23 +197,23 @@
                     type="color"
                     x-model="project.style_preset.primaryColor"
                     @input="scheduleSaveProject()"
-                    class="h-8 w-10 rounded border-slate-700 bg-slate-950"
+                    class="h-7 w-9 rounded border-slate-700 bg-slate-950"
                 >
             </div>
-            <div class="flex items-center gap-2">
-                <label for="style-outline-color" class="text-[11px] font-semibold text-slate-300">Outline</label>
+            <div class="flex items-center gap-1.5">
+                <label for="style-outline-color" class="text-[11px] font-semibold text-slate-300">Garis</label>
                 <input
                     id="style-outline-color"
                     name="outline_color"
                     type="color"
                     x-model="project.style_preset.outlineColor"
                     @input="scheduleSaveProject()"
-                    class="h-8 w-10 rounded border-slate-700 bg-slate-950"
+                    class="h-7 w-9 rounded border-slate-700 bg-slate-950"
                 >
             </div>
         </div>
 
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-1.5">
             <label for="style-bg-color" class="text-[11px] font-semibold text-slate-300">Latar</label>
             <input
                 id="style-bg-color"
@@ -176,11 +221,11 @@
                 type="color"
                 x-model="project.style_preset.backgroundColor"
                 @input="scheduleSaveProject()"
-                class="h-8 w-10 rounded border-slate-700 bg-slate-950"
+                class="h-7 w-9 rounded border-slate-700 bg-slate-950"
             >
         </div>
 
-        <div class="inline-flex min-h-[36px] items-center gap-2 text-slate-200">
+        <div class="inline-flex min-h-[34px] items-center gap-2 text-slate-200">
             <input
                 id="style-bold"
                 name="bold"
@@ -192,7 +237,7 @@
             <label for="style-bold" class="cursor-pointer">Tebal (Bold)</label>
         </div>
 
-        <div class="inline-flex min-h-[36px] items-center gap-2 text-slate-200">
+        <div class="inline-flex min-h-[34px] items-center gap-2 text-slate-200">
             <input
                 id="style-uppercase"
                 name="uppercase"
@@ -206,22 +251,22 @@
     </div>
 
     <!-- Simpan Preset Baru -->
-    <div class="flex flex-wrap items-center gap-2 border-t border-slate-800 pt-3">
+    <div class="flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-3">
         <label for="style-new-preset-name" class="sr-only">Nama preset gaya baru</label>
         <input
             id="style-new-preset-name"
             name="new_preset_name"
             type="text"
             x-model="newPresetName"
-            placeholder="Nama preset baru (mis. Podcast Kuning)"
-            class="min-h-[38px] flex-1 rounded-lg border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder-slate-400"
+            placeholder="Nama preset baru..."
+            class="min-h-[36px] flex-1 rounded-lg border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100 placeholder-slate-400"
         >
         <button
             type="button"
             @click="saveNewPreset()"
-            class="inline-flex min-h-[38px] items-center rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 transition hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+            class="inline-flex min-h-[36px] items-center rounded-lg bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-100 transition hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
         >
-            Simpan Preset
+            Simpan
         </button>
     </div>
 </section>

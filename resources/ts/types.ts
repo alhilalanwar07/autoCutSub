@@ -135,3 +135,23 @@ export interface BuiltInStyleTemplate {
     description: string;
     settings: StylePreset;
 }
+
+export type LayoutPreset = 'mobile-portrait' | 'compact-side' | 'desktop';
+export type SafeZoneMode = 'none' | '9:16' | '16:9';
+export type LeftPanelTab = 'segments' | 'subtitle';
+export type RightPanelTab = 'autocut' | 'style';
+export type CompactPanelTab = 'autocut' | 'subtitle' | 'segments' | 'style';
+
+export interface AutoCutPreset {
+    id: string;
+    name: string;
+    description: string;
+    settings: Pick<CutSettings, 'thresholdDb' | 'minSilenceMs' | 'paddingMs'>;
+}
+
+export interface TimelineMetrics {
+    duration: number;
+    zoom: number;
+    pixelsPerSecond: number;
+    totalWidthPx: number;
+}

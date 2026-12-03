@@ -2,9 +2,17 @@ import { ApiHttpError, ProjectApiClient } from '../api/projectApi';
 import {
     decodeVideoAudio,
     detectSpeechSegments,
-    drawWaveform,
     extractPcm16kMono,
+    isFilePermissionOrReadError,
 } from '../audio/silenceDetector';
+import {
+    calculateTimelineMetrics,
+    clampTimelineZoom,
+    drawTimeRuler,
+    drawTimelineWaveform,
+    timeToX,
+    xToTime,
+} from '../audio/timelineRenderer';
 import {
     BUILT_IN_STYLE_PRESETS,
     computeOverlayStyle,
@@ -14,13 +22,20 @@ import { SegmentHistory, validateSegment } from '../subtitles/segmentHistory';
 import { buildSrt, formatDisplayTime, normalizeFontFamily } from '../subtitles/srtClient';
 import { mergeAdjacentSegments, parseSrt, replaceInSegments, splitSegment } from '../subtitles/srtParser';
 import type {
+    AutoCutPreset,
     BuiltInStyleTemplate,
+    CompactPanelTab,
     EditorEndpoints,
+    LayoutPreset,
+    LeftPanelTab,
     ProjectPayload,
+    RightPanelTab,
+    SafeZoneMode,
     SavedStylePreset,
     SegmentValidationIssue,
     SilenceAnalysisResult,
     SubtitleSegment,
+    TimelineMetrics,
     ToastAction,
     ToastItem,
     ToastType,
@@ -28,6 +43,42 @@ import type {
 } from '../types';
 import { ffmpegService } from '../workers/ffmpegService';
 import { WhisperWorkerClient } from '../workers/whisperClient';
+
+const AUTO_CUT_PRESETS: AutoCutPreset[] = [
+    {
+        id: 'tight-shorts',
+        name: 'Ketat (Shorts)',
+        description: 'Potong jeda pendek >= 250ms untuk ritme cepat.',
+        settings: { thresholdDb: -32, minSilenceMs: 250, paddingMs: 80 },
+    },
+    {
+        id: 'normal-tutorial',
+        name: 'Normal (Tutorial)',
+        description: 'Keseimbangan alami untuk tutorial & vlog.',
+        settings: { thresholdDb: -35, minSilenceMs: 450, paddingMs: 120 },
+    },
+    {
+        id: 'relaxed-podcast',
+        name: 'Santai (Podcast)',
+        description: 'Pertahankan napas & jeda wajar >= 700ms.',
+        settings: { thresholdDb: -40, minSilenceMs: 700, paddingMs: 180 },
+    },
+];
+
+function detectLayoutPreset(): LayoutPreset {
+    if (typeof window === 'undefined') {
+        return 'desktop';
+    }
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    if (width >= 1024) {
+        return 'desktop';
+    }
+    if (width >= 640 || height <= 520) {
+        return 'compact-side';
+    }
+    return 'mobile-portrait';
+}
 
 function readJsonElement<T>(elementId: string, fallback: T): T {
     const el = document.getElementById(elementId);
@@ -50,6 +101,16 @@ function slugifyTitle(title: string): string {
     );
 }
 
+function formatFileSize(bytes: number): string {
+    if (!Number.isFinite(bytes) || bytes <= 0) {
+        return '';
+    }
+    if (bytes >= 1024 * 1024) {
+        return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    }
+    return `${Math.round(bytes / 1024)} KB`;
+}
+
 function isEditableTarget(target: EventTarget | null): boolean {
     if (!(target instanceof HTMLElement)) {
         return false;
@@ -65,8 +126,14 @@ export interface EditorState {
     project: ProjectPayload;
     presets: SavedStylePreset[];
     builtInPresets: BuiltInStyleTemplate[];
+    autoCutPresets: AutoCutPreset[];
     endpoints: EditorEndpoints;
     crossOriginIsolated: boolean;
+    layoutPreset: LayoutPreset;
+    activeLeftTab: LeftPanelTab;
+    activeRightTab: RightPanelTab;
+    activeCompactTab: CompactPanelTab;
+    mobileDrawerOpen: boolean;
     originalFile: File | null;
     originalUrl: string | null;
     cutBlob: Blob | null;
@@ -78,6 +145,15 @@ export interface EditorState {
     videoRenderHeight: number;
     duration: number;
     currentTime: number;
+    isPlaying: boolean;
+    isMuted: boolean;
+    volume: number;
+    playbackRate: number;
+    safeZoneMode: SafeZoneMode;
+    timelineZoom: number;
+    timelineViewportWidth: number;
+    isScrubbingTimeline: boolean;
+    selectedSegmentIndex: number | null;
     audioSampleRate: number | null;
     audioChannelData: Float32Array | null;
     waveformPeaks: Float32Array | null;
@@ -106,6 +182,7 @@ export interface EditorState {
     replaceQuery: string;
     findCaseSensitive: boolean;
     showShortcutsModal: boolean;
+    showExportModal: boolean;
     historyVersion: number;
 
     readonly activeVideoUrl: string | null;
@@ -117,10 +194,22 @@ export interface EditorState {
     readonly canUndo: boolean;
     readonly canRedo: boolean;
     readonly invalidSegmentCount: number;
+    readonly fileSizeLabel: string;
+    readonly effectiveTimelineDuration: number;
+    readonly timelineMetrics: TimelineMetrics;
+    readonly timelineTotalWidthPx: number;
+    readonly playheadLeftPx: number;
+    readonly isLeftAreaVisible: boolean;
+    readonly isRightAreaVisible: boolean;
+    readonly showSegmentsTabContent: boolean;
+    readonly showSubtitleTabContent: boolean;
+    readonly showAutocutTabContent: boolean;
+    readonly showStyleTabContent: boolean;
 
     init(): void;
     destroy(): void;
     formatTime(seconds: number): string;
+    selectCompactTab(tab: CompactPanelTab): void;
     pushToast(
         type: ToastType,
         message: string,
@@ -133,10 +222,31 @@ export interface EditorState {
     loadLocalVideo(file: File): Promise<void>;
     onVideoLoadedMetadata(videoEl: HTMLVideoElement): void;
     onVideoTimeUpdate(videoEl: HTMLVideoElement): void;
+    onVideoPlay(): void;
+    onVideoPause(): void;
+    togglePlay(): void;
+    stepTime(deltaSeconds: number): void;
+    jumpToStart(): void;
+    jumpToEnd(): void;
+    setPlaybackRate(rate: number): void;
+    toggleMute(): void;
+    updateVolume(): void;
+    cycleSafeZone(): void;
+    toggleMonitorFullscreen(): void;
+    updateTimelineViewportWidth(): void;
+    zoomInTimeline(): void;
+    zoomOutTimeline(): void;
+    fitTimeline(): void;
+    segmentBlockStyle(seg: SubtitleSegment): Record<string, string>;
+    startTimelineScrub(event: PointerEvent): void;
+    moveTimelineScrub(event: PointerEvent): void;
+    endTimelineScrub(event: PointerEvent): void;
+    selectSegmentFromTimeline(index: number): void;
     redrawWaveform(): void;
     scheduleWaveformRedraw(): void;
     seekFromWaveform(event: MouseEvent): void;
     reanalyzeSilence(): void;
+    applyAutoCutPreset(preset: AutoCutPreset): void;
     toggleFfmpegMode(): void;
     runAutoCut(): Promise<void>;
     skipAutoCut(): Promise<void>;
@@ -148,10 +258,13 @@ export interface EditorState {
     undoSegments(): void;
     redoSegments(): void;
     addSegment(): void;
+    addSegmentAtPlayhead(): void;
     removeSegment(index: number): void;
     splitSegmentAt(index: number): void;
+    splitActiveSegmentAtPlayhead(): void;
     mergeSegmentWithNext(index: number): void;
     sortSegments(): void;
+    jumpToAdjacentSegment(direction: -1 | 1): void;
     applyFindReplace(): void;
     handleSrtImport(event: Event): Promise<void>;
     getSegmentIssue(index: number): SegmentValidationIssue | null;
@@ -168,6 +281,8 @@ export interface EditorState {
     burnInMp4(): Promise<void>;
     toggleShortcutsModal(): void;
     closeShortcutsModal(): void;
+    openExportModal(): void;
+    closeExportModal(): void;
 }
 
 export function createEditorComponent(): EditorState {
@@ -234,8 +349,14 @@ export function createEditorComponent(): EditorState {
         project: initialProject,
         presets: initialPresets,
         builtInPresets: BUILT_IN_STYLE_PRESETS,
+        autoCutPresets: AUTO_CUT_PRESETS,
         endpoints,
         crossOriginIsolated: typeof window !== 'undefined' && Boolean(window.crossOriginIsolated),
+        layoutPreset: detectLayoutPreset(),
+        activeLeftTab: 'segments',
+        activeRightTab: 'autocut',
+        activeCompactTab: 'autocut',
+        mobileDrawerOpen: true,
         originalFile: null,
         originalUrl: null,
         cutBlob: null,
@@ -247,6 +368,15 @@ export function createEditorComponent(): EditorState {
         videoRenderHeight: 360,
         duration: 0,
         currentTime: 0,
+        isPlaying: false,
+        isMuted: false,
+        volume: 1,
+        playbackRate: 1,
+        safeZoneMode: 'none',
+        timelineZoom: 1,
+        timelineViewportWidth: 640,
+        isScrubbingTimeline: false,
+        selectedSegmentIndex: null,
         audioSampleRate: null,
         audioChannelData: null,
         waveformPeaks: null,
@@ -275,6 +405,7 @@ export function createEditorComponent(): EditorState {
         replaceQuery: '',
         findCaseSensitive: false,
         showShortcutsModal: false,
+        showExportModal: false,
         historyVersion: 0,
 
         get activeVideoUrl(): string | null {
@@ -336,24 +467,111 @@ export function createEditorComponent(): EditorState {
             return count;
         },
 
+        get fileSizeLabel(): string {
+            return this.originalFile ? formatFileSize(this.originalFile.size) : '';
+        },
+
+        get effectiveTimelineDuration(): number {
+            const segMax = this.project.segments.reduce(
+                (maxEnd, seg) => Math.max(maxEnd, Number(seg.end_seconds) || 0),
+                0
+            );
+            return Math.max(0, this.duration || this.project.source_duration_seconds || segMax);
+        },
+
+        get timelineMetrics(): TimelineMetrics {
+            return calculateTimelineMetrics(
+                this.effectiveTimelineDuration,
+                this.timelineZoom,
+                this.timelineViewportWidth
+            );
+        },
+
+        get timelineTotalWidthPx(): number {
+            return this.timelineMetrics.totalWidthPx;
+        },
+
+        get playheadLeftPx(): number {
+            return timeToX(this.currentTime, this.timelineMetrics);
+        },
+
+        get isLeftAreaVisible(): boolean {
+            if (this.layoutPreset === 'desktop') {
+                return true;
+            }
+            const drawerVisible = this.layoutPreset === 'compact-side' || this.mobileDrawerOpen;
+            return (
+                drawerVisible &&
+                (this.activeCompactTab === 'segments' || this.activeCompactTab === 'subtitle')
+            );
+        },
+
+        get isRightAreaVisible(): boolean {
+            if (this.layoutPreset === 'desktop') {
+                return true;
+            }
+            const drawerVisible = this.layoutPreset === 'compact-side' || this.mobileDrawerOpen;
+            return (
+                drawerVisible && (this.activeCompactTab === 'autocut' || this.activeCompactTab === 'style')
+            );
+        },
+
+        get showSegmentsTabContent(): boolean {
+            return this.layoutPreset === 'desktop'
+                ? this.activeLeftTab === 'segments'
+                : this.activeCompactTab === 'segments';
+        },
+
+        get showSubtitleTabContent(): boolean {
+            return this.layoutPreset === 'desktop'
+                ? this.activeLeftTab === 'subtitle'
+                : this.activeCompactTab === 'subtitle';
+        },
+
+        get showAutocutTabContent(): boolean {
+            return this.layoutPreset === 'desktop'
+                ? this.activeRightTab === 'autocut'
+                : this.activeCompactTab === 'autocut';
+        },
+
+        get showStyleTabContent(): boolean {
+            return this.layoutPreset === 'desktop'
+                ? this.activeRightTab === 'style'
+                : this.activeCompactTab === 'style';
+        },
+
         init(): void {
             if (initialFlashStatus) {
                 this.pushToast('success', initialFlashStatus);
             }
 
+            this.layoutPreset = detectLayoutPreset();
+            window.setTimeout(() => {
+                this.updateTimelineViewportWidth();
+                this.scheduleWaveformRedraw();
+            }, 60);
+
             unloadListener = () => this.destroy();
             resizeListener = () => {
+                this.layoutPreset = detectLayoutPreset();
                 const videoEl = document.getElementById('editor-video-player') as HTMLVideoElement | null;
                 if (videoEl?.clientHeight) {
                     this.videoRenderHeight = videoEl.clientHeight;
                 }
+                this.updateTimelineViewportWidth();
                 this.scheduleWaveformRedraw();
             };
 
             keydownListener = (event: KeyboardEvent) => {
-                if (event.key === 'Escape' && this.showShortcutsModal) {
-                    this.closeShortcutsModal();
-                    return;
+                if (event.key === 'Escape') {
+                    if (this.showExportModal) {
+                        this.closeExportModal();
+                        return;
+                    }
+                    if (this.showShortcutsModal) {
+                        this.closeShortcutsModal();
+                        return;
+                    }
                 }
 
                 const isMod = event.ctrlKey || event.metaKey;
@@ -377,16 +595,33 @@ export function createEditorComponent(): EditorState {
                     return;
                 }
 
-                if (event.code === 'Space' && this.hasActiveVideo) {
+                if ((event.code === 'Space' || event.key.toLowerCase() === 'k') && this.hasActiveVideo) {
                     event.preventDefault();
-                    const videoEl = document.getElementById('editor-video-player') as HTMLVideoElement | null;
-                    if (videoEl) {
-                        if (videoEl.paused) {
-                            void videoEl.play().catch(() => undefined);
-                        } else {
-                            videoEl.pause();
-                        }
-                    }
+                    this.togglePlay();
+                    return;
+                }
+
+                if (event.key.toLowerCase() === 'j' && this.hasActiveVideo) {
+                    event.preventDefault();
+                    this.stepTime(-2);
+                    return;
+                }
+
+                if (event.key.toLowerCase() === 'l' && this.hasActiveVideo) {
+                    event.preventDefault();
+                    this.stepTime(2);
+                    return;
+                }
+
+                if (event.key === '[' && this.project.segments.length > 0) {
+                    event.preventDefault();
+                    this.jumpToAdjacentSegment(-1);
+                    return;
+                }
+
+                if (event.key === ']' && this.project.segments.length > 0) {
+                    event.preventDefault();
+                    this.jumpToAdjacentSegment(1);
                     return;
                 }
 
@@ -396,18 +631,7 @@ export function createEditorComponent(): EditorState {
                     this.hasActiveVideo
                 ) {
                     event.preventDefault();
-                    const videoEl = document.getElementById('editor-video-player') as HTMLVideoElement | null;
-                    if (videoEl) {
-                        const delta = event.key === 'ArrowLeft' ? -2 : 2;
-                        const maxTime = Number.isFinite(videoEl.duration) ? videoEl.duration : this.duration;
-                        const nextTime = Math.min(
-                            Math.max(0, maxTime || 0),
-                            Math.max(0, videoEl.currentTime + delta)
-                        );
-                        videoEl.currentTime = nextTime;
-                        this.currentTime = nextTime;
-                        this.scheduleWaveformRedraw();
-                    }
+                    this.stepTime(event.key === 'ArrowLeft' ? -2 : 2);
                     return;
                 }
 
@@ -476,6 +700,15 @@ export function createEditorComponent(): EditorState {
             return formatDisplayTime(seconds);
         },
 
+        selectCompactTab(tab: CompactPanelTab): void {
+            this.activeCompactTab = tab;
+            this.mobileDrawerOpen = true;
+            window.setTimeout(() => {
+                this.updateTimelineViewportWidth();
+                this.scheduleWaveformRedraw();
+            }, 30);
+        },
+
         pushToast(
             type: ToastType,
             message: string,
@@ -502,9 +735,10 @@ export function createEditorComponent(): EditorState {
             }
 
             if (!options.persistent && !options.action) {
+                const durationMs = type === 'error' ? 8500 : 5500;
                 const timerId = window.setTimeout(() => {
                     this.dismissToast(id);
-                }, 5500);
+                }, durationMs);
                 toastTimers.set(id, timerId);
             }
         },
@@ -531,6 +765,7 @@ export function createEditorComponent(): EditorState {
         handleFileInput(event: Event): void {
             const input = event.target as HTMLInputElement;
             const file = input.files?.[0];
+            input.value = '';
             if (file) {
                 void this.loadLocalVideo(file);
             }
@@ -554,16 +789,23 @@ export function createEditorComponent(): EditorState {
 
             if (this.originalUrl) {
                 URL.revokeObjectURL(this.originalUrl);
+                this.originalUrl = null;
             }
             if (this.cutUrl) {
                 URL.revokeObjectURL(this.cutUrl);
+                this.cutUrl = null;
             }
 
             this.originalFile = file;
-            this.originalUrl = URL.createObjectURL(file);
             this.cutBlob = null;
-            this.cutUrl = null;
             this.previewMode = 'original';
+            this.isPlaying = false;
+            this.currentTime = 0;
+            this.duration = 0;
+            this.audioSampleRate = null;
+            this.audioChannelData = null;
+            this.waveformPeaks = null;
+            this.analysis = null;
             this.cutSkipped = !this.project.cut_settings.enabled;
             this.fallbackNotice = '';
             this.offerManualLocalFallback = false;
@@ -571,28 +813,46 @@ export function createEditorComponent(): EditorState {
             this.isAnalyzingAudio = true;
 
             try {
+                // Dekode audio sebelum memasang objectURL ke <video> untuk mencegah konflik file handle di Android/Cloud Drive.
                 const decoded = await decodeVideoAudio(file);
                 this.audioSampleRate = decoded.sampleRate;
                 this.audioChannelData = decoded.channelData;
                 this.waveformPeaks = decoded.peaks;
                 this.duration = decoded.duration;
                 this.project.source_duration_seconds = Number(decoded.duration.toFixed(3));
+                this.originalUrl = URL.createObjectURL(file);
+
                 this.reanalyzeSilence();
                 void this.saveProjectNow({
                     source_filename: file.name,
                     source_duration_seconds: this.project.source_duration_seconds,
                 });
-                this.pushToast('info', `Audio "${file.name}" berhasil dianalisis.`);
+                this.pushToast('info', `Video "${file.name}" siap diedit (${formatFileSize(file.size)}).`);
             } catch (err) {
-                this.pushToast(
-                    'error',
-                    err instanceof Error
-                        ? `Gagal membaca audio video: ${err.message}`
-                        : 'Gagal membaca trek audio dari video lokal.'
-                );
+                if (isFilePermissionOrReadError(err)) {
+                    this.originalFile = null;
+                    this.pushToast(
+                        'error',
+                        err instanceof Error
+                            ? err.message
+                            : 'Berkas tidak dapat dibaca oleh browser (NotReadableError).'
+                    );
+                } else {
+                    this.originalUrl = URL.createObjectURL(file);
+                    this.cutSkipped = true;
+                    const detail =
+                        err instanceof Error ? err.message : 'Codec audio tidak dikenali Web Audio API.';
+                    this.pushToast(
+                        'warning',
+                        `Waveform tidak dapat didekode (${detail}). Preview tetap aktif — gunakan "Lewati Cut" atau langsung buat Auto Subtitle.`
+                    );
+                }
             } finally {
                 this.isAnalyzingAudio = false;
-                window.setTimeout(() => this.scheduleWaveformRedraw(), 50);
+                window.setTimeout(() => {
+                    this.updateTimelineViewportWidth();
+                    this.scheduleWaveformRedraw();
+                }, 60);
             }
         },
 
@@ -611,6 +871,10 @@ export function createEditorComponent(): EditorState {
             ) {
                 this.duration = videoEl.duration;
             }
+            videoEl.playbackRate = this.playbackRate;
+            videoEl.muted = this.isMuted;
+            videoEl.volume = this.volume;
+            this.updateTimelineViewportWidth();
             this.scheduleWaveformRedraw();
         },
 
@@ -619,22 +883,260 @@ export function createEditorComponent(): EditorState {
             if (videoEl.clientHeight > 0) {
                 this.videoRenderHeight = videoEl.clientHeight;
             }
+
+            if (this.timelineZoom > 1 && !this.isScrubbingTimeline) {
+                const scroller = document.getElementById('editor-timeline-scroll');
+                if (scroller) {
+                    const x = this.playheadLeftPx;
+                    const leftBound = scroller.scrollLeft;
+                    const rightBound = leftBound + scroller.clientWidth;
+                    if (x < leftBound || x > rightBound - 24) {
+                        scroller.scrollLeft = Math.max(0, x - scroller.clientWidth * 0.25);
+                    }
+                }
+            }
+
             this.scheduleWaveformRedraw();
         },
 
-        redrawWaveform(): void {
-            const canvas = document.getElementById('editor-waveform-canvas') as HTMLCanvasElement | null;
-            if (!canvas || !this.waveformPeaks || this.duration <= 0) {
+        onVideoPlay(): void {
+            this.isPlaying = true;
+        },
+
+        onVideoPause(): void {
+            this.isPlaying = false;
+        },
+
+        togglePlay(): void {
+            const videoEl = document.getElementById('editor-video-player') as HTMLVideoElement | null;
+            if (!videoEl || !this.hasActiveVideo) {
                 return;
             }
-            const displayTime = this.previewMode === 'original' ? this.currentTime : 0;
-            drawWaveform(
-                canvas,
-                this.waveformPeaks,
-                this.duration,
-                this.analysis?.speechSegments ?? [],
-                displayTime
-            );
+            if (videoEl.paused) {
+                void videoEl.play().catch(() => undefined);
+            } else {
+                videoEl.pause();
+            }
+        },
+
+        stepTime(deltaSeconds: number): void {
+            const videoEl = document.getElementById('editor-video-player') as HTMLVideoElement | null;
+            if (!videoEl || !this.hasActiveVideo) {
+                return;
+            }
+            const maxTime = Number.isFinite(videoEl.duration)
+                ? videoEl.duration
+                : this.effectiveTimelineDuration;
+            const nextTime = Math.min(Math.max(0, maxTime), Math.max(0, videoEl.currentTime + deltaSeconds));
+            videoEl.currentTime = nextTime;
+            this.currentTime = nextTime;
+            this.scheduleWaveformRedraw();
+        },
+
+        jumpToStart(): void {
+            const videoEl = document.getElementById('editor-video-player') as HTMLVideoElement | null;
+            if (!videoEl) {
+                return;
+            }
+            videoEl.currentTime = 0;
+            this.currentTime = 0;
+            this.scheduleWaveformRedraw();
+        },
+
+        jumpToEnd(): void {
+            const videoEl = document.getElementById('editor-video-player') as HTMLVideoElement | null;
+            if (!videoEl) {
+                return;
+            }
+            const target = Math.max(0, (videoEl.duration || this.effectiveTimelineDuration) - 0.05);
+            videoEl.currentTime = target;
+            this.currentTime = target;
+            this.scheduleWaveformRedraw();
+        },
+
+        setPlaybackRate(rate: number): void {
+            const safeRate = Math.min(2, Math.max(0.5, Number(rate) || 1));
+            this.playbackRate = safeRate;
+            const videoEl = document.getElementById('editor-video-player') as HTMLVideoElement | null;
+            if (videoEl) {
+                videoEl.playbackRate = safeRate;
+            }
+        },
+
+        toggleMute(): void {
+            this.isMuted = !this.isMuted;
+            const videoEl = document.getElementById('editor-video-player') as HTMLVideoElement | null;
+            if (videoEl) {
+                videoEl.muted = this.isMuted;
+            }
+        },
+
+        updateVolume(): void {
+            const safeVol = Math.min(1, Math.max(0, Number(this.volume) || 0));
+            this.volume = safeVol;
+            this.isMuted = safeVol === 0;
+            const videoEl = document.getElementById('editor-video-player') as HTMLVideoElement | null;
+            if (videoEl) {
+                videoEl.volume = safeVol;
+                videoEl.muted = this.isMuted;
+            }
+        },
+
+        cycleSafeZone(): void {
+            const order: SafeZoneMode[] = ['none', '9:16', '16:9'];
+            const nextIndex = (order.indexOf(this.safeZoneMode) + 1) % order.length;
+            this.safeZoneMode = order[nextIndex];
+        },
+
+        toggleMonitorFullscreen(): void {
+            const stageEl = document.getElementById('editor-monitor-stage');
+            if (!stageEl) {
+                return;
+            }
+            if (document.fullscreenElement) {
+                void document.exitFullscreen().catch(() => undefined);
+            } else if (typeof stageEl.requestFullscreen === 'function') {
+                void stageEl.requestFullscreen().catch(() => undefined);
+            }
+        },
+
+        updateTimelineViewportWidth(): void {
+            const scroller = document.getElementById('editor-timeline-scroll');
+            if (scroller && scroller.clientWidth > 0) {
+                this.timelineViewportWidth = scroller.clientWidth;
+            }
+        },
+
+        zoomInTimeline(): void {
+            this.timelineZoom = clampTimelineZoom(this.timelineZoom + 0.5);
+            this.scheduleWaveformRedraw();
+        },
+
+        zoomOutTimeline(): void {
+            this.timelineZoom = clampTimelineZoom(this.timelineZoom - 0.5);
+            this.scheduleWaveformRedraw();
+        },
+
+        fitTimeline(): void {
+            this.timelineZoom = 1;
+            const scroller = document.getElementById('editor-timeline-scroll');
+            if (scroller) {
+                scroller.scrollLeft = 0;
+            }
+            this.scheduleWaveformRedraw();
+        },
+
+        segmentBlockStyle(seg: SubtitleSegment): Record<string, string> {
+            const metrics = this.timelineMetrics;
+            if (metrics.duration <= 0) {
+                return { left: '0px', width: '0px' };
+            }
+            const left = timeToX(Number(seg.start_seconds) || 0, metrics);
+            const right = timeToX(Number(seg.end_seconds) || Number(seg.start_seconds) || 0, metrics);
+            const width = Math.max(22, right - left);
+            return {
+                left: `${Math.round(left)}px`,
+                width: `${Math.round(width)}px`,
+            };
+        },
+
+        startTimelineScrub(event: PointerEvent): void {
+            if (event.button !== 0 && event.pointerType === 'mouse') {
+                return;
+            }
+            const target = event.currentTarget as HTMLElement | null;
+            if (!target) {
+                return;
+            }
+            this.isScrubbingTimeline = true;
+            if (typeof target.setPointerCapture === 'function') {
+                try {
+                    target.setPointerCapture(event.pointerId);
+                } catch {
+                    // ignore if pointer capture not supported
+                }
+            }
+            this.moveTimelineScrub(event);
+        },
+
+        moveTimelineScrub(event: PointerEvent): void {
+            if (!this.isScrubbingTimeline) {
+                return;
+            }
+            const target = event.currentTarget as HTMLElement | null;
+            const videoEl = document.getElementById('editor-video-player') as HTMLVideoElement | null;
+            if (!target || this.effectiveTimelineDuration <= 0) {
+                return;
+            }
+            const rect = target.getBoundingClientRect();
+            const localX = event.clientX - rect.left;
+            const targetTime = xToTime(localX, this.timelineMetrics);
+
+            if (this.previewMode !== 'original' && this.waveformPeaks) {
+                this.switchPreviewMode('original');
+            }
+            if (videoEl) {
+                videoEl.currentTime = targetTime;
+            }
+            this.currentTime = targetTime;
+            this.scheduleWaveformRedraw();
+        },
+
+        endTimelineScrub(event: PointerEvent): void {
+            if (!this.isScrubbingTimeline) {
+                return;
+            }
+            this.isScrubbingTimeline = false;
+            const target = event.currentTarget as HTMLElement | null;
+            if (target && typeof target.releasePointerCapture === 'function') {
+                try {
+                    target.releasePointerCapture(event.pointerId);
+                } catch {
+                    // ignore if already released
+                }
+            }
+        },
+
+        selectSegmentFromTimeline(index: number): void {
+            const seg = this.project.segments[index];
+            if (!seg) {
+                return;
+            }
+            this.selectedSegmentIndex = index;
+            if (this.layoutPreset === 'desktop') {
+                this.activeLeftTab = 'segments';
+            } else {
+                this.selectCompactTab('segments');
+            }
+            this.seekToSegment(seg);
+            window.setTimeout(() => {
+                document.getElementById(`segment-card-${index}`)?.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'nearest',
+                });
+            }, 60);
+        },
+
+        redrawWaveform(): void {
+            this.updateTimelineViewportWidth();
+            const metrics = this.timelineMetrics;
+
+            const rulerCanvas = document.getElementById('editor-timeline-ruler') as HTMLCanvasElement | null;
+            if (rulerCanvas) {
+                drawTimeRuler(rulerCanvas, metrics);
+            }
+
+            const canvas = document.getElementById('editor-waveform-canvas') as HTMLCanvasElement | null;
+            if (canvas) {
+                drawTimelineWaveform(
+                    canvas,
+                    this.waveformPeaks,
+                    metrics.duration,
+                    this.analysis?.speechSegments ?? [],
+                    this.analysis?.silenceSegments ?? [],
+                    metrics.totalWidthPx
+                );
+            }
         },
 
         scheduleWaveformRedraw(): void {
@@ -650,16 +1152,17 @@ export function createEditorComponent(): EditorState {
         seekFromWaveform(event: MouseEvent): void {
             const canvas = event.currentTarget as HTMLCanvasElement;
             const videoEl = document.getElementById('editor-video-player') as HTMLVideoElement | null;
-            if (!canvas || !videoEl || this.duration <= 0) {
+            if (!canvas || this.effectiveTimelineDuration <= 0) {
                 return;
             }
             if (this.previewMode !== 'original') {
                 this.switchPreviewMode('original');
             }
             const rect = canvas.getBoundingClientRect();
-            const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / Math.max(1, rect.width)));
-            const targetTime = ratio * this.duration;
-            videoEl.currentTime = targetTime;
+            const targetTime = xToTime(event.clientX - rect.left, this.timelineMetrics);
+            if (videoEl) {
+                videoEl.currentTime = targetTime;
+            }
             this.currentTime = targetTime;
             this.scheduleWaveformRedraw();
         },
@@ -677,6 +1180,16 @@ export function createEditorComponent(): EditorState {
             this.project.cut_segments = this.analysis.speechSegments;
             this.scheduleWaveformRedraw();
             this.scheduleSaveProject();
+        },
+
+        applyAutoCutPreset(preset: AutoCutPreset): void {
+            this.project.cut_settings = {
+                ...this.project.cut_settings,
+                enabled: true,
+                ...preset.settings,
+            };
+            this.reanalyzeSilence();
+            this.pushToast('info', `Preset Auto Cut "${preset.name}" diterapkan.`);
         },
 
         toggleFfmpegMode(): void {
@@ -783,6 +1296,7 @@ export function createEditorComponent(): EditorState {
             }
             this.previewMode = mode;
             this.currentTime = 0;
+            this.isPlaying = false;
             this.scheduleWaveformRedraw();
         },
 
@@ -1048,8 +1562,37 @@ export function createEditorComponent(): EditorState {
                 end_seconds: end,
                 text: 'Teks subtitle baru',
             });
+            this.selectedSegmentIndex = this.project.segments.length - 1;
             lastFocusedSegmentsJson = '';
             this.scheduleSyncSegments();
+        },
+
+        addSegmentAtPlayhead(): void {
+            segmentHistory.push(this.project.segments);
+            this.historyVersion += 1;
+
+            const start = Number(Math.max(0, this.currentTime).toFixed(3));
+            const end = Number((start + 2.0).toFixed(3));
+            this.project.segments.push({
+                sequence: this.project.segments.length + 1,
+                start_seconds: start,
+                end_seconds: end,
+                text: 'Teks subtitle baru',
+            });
+            this.project.segments.sort((a, b) => Number(a.start_seconds) - Number(b.start_seconds));
+            this.project.segments.forEach((seg, idx) => {
+                seg.sequence = idx + 1;
+                if (
+                    seg.start_seconds === start &&
+                    seg.end_seconds === end &&
+                    seg.text === 'Teks subtitle baru'
+                ) {
+                    this.selectedSegmentIndex = idx;
+                }
+            });
+            lastFocusedSegmentsJson = '';
+            this.scheduleSyncSegments();
+            this.pushToast('info', `Cue baru ditambahkan di ${formatDisplayTime(start)}.`);
         },
 
         removeSegment(index: number): void {
@@ -1063,6 +1606,11 @@ export function createEditorComponent(): EditorState {
             this.project.segments.forEach((seg, idx) => {
                 seg.sequence = idx + 1;
             });
+            if (this.selectedSegmentIndex === index) {
+                this.selectedSegmentIndex = null;
+            } else if (this.selectedSegmentIndex !== null && this.selectedSegmentIndex > index) {
+                this.selectedSegmentIndex -= 1;
+            }
             lastFocusedSegmentsJson = '';
             this.scheduleSyncSegments();
         },
@@ -1075,9 +1623,28 @@ export function createEditorComponent(): EditorState {
             this.historyVersion += 1;
 
             this.project.segments = splitSegment(this.project.segments, index);
+            this.selectedSegmentIndex = index;
             lastFocusedSegmentsJson = '';
             this.scheduleSyncSegments();
             this.pushToast('info', `Segmen #${index + 1} dipecah menjadi dua.`);
+        },
+
+        splitActiveSegmentAtPlayhead(): void {
+            const t = this.currentTime;
+            let targetIdx = this.project.segments.findIndex(
+                (seg) => t >= Number(seg.start_seconds) && t <= Number(seg.end_seconds)
+            );
+            if (targetIdx === -1 && this.selectedSegmentIndex !== null) {
+                targetIdx = this.selectedSegmentIndex;
+            }
+            if (targetIdx === -1) {
+                this.pushToast(
+                    'warning',
+                    'Arahkan playhead ke salah satu cue atau klik cue terlebih dahulu.'
+                );
+                return;
+            }
+            this.splitSegmentAt(targetIdx);
         },
 
         mergeSegmentWithNext(index: number): void {
@@ -1088,6 +1655,7 @@ export function createEditorComponent(): EditorState {
             this.historyVersion += 1;
 
             this.project.segments = mergeAdjacentSegments(this.project.segments, index);
+            this.selectedSegmentIndex = index;
             lastFocusedSegmentsJson = '';
             this.scheduleSyncSegments();
             this.pushToast('info', `Segmen #${index + 1} dan #${index + 2} digabungkan.`);
@@ -1103,6 +1671,30 @@ export function createEditorComponent(): EditorState {
             });
             lastFocusedSegmentsJson = '';
             this.scheduleSyncSegments();
+        },
+
+        jumpToAdjacentSegment(direction: -1 | 1): void {
+            const list = this.project.segments;
+            if (list.length === 0) {
+                return;
+            }
+            const t = this.currentTime;
+            let targetIdx = 0;
+            if (direction > 0) {
+                const nextIdx = list.findIndex((seg) => Number(seg.start_seconds) > t + 0.05);
+                targetIdx = nextIdx === -1 ? 0 : nextIdx;
+            } else {
+                let prevIdx = -1;
+                for (let i = list.length - 1; i >= 0; i--) {
+                    if (Number(list[i].start_seconds) < t - 0.1) {
+                        prevIdx = i;
+                        break;
+                    }
+                }
+                targetIdx = prevIdx === -1 ? 0 : prevIdx;
+            }
+            this.selectedSegmentIndex = targetIdx;
+            this.seekToSegment(list[targetIdx]);
         },
 
         applyFindReplace(): void {
@@ -1154,6 +1746,7 @@ export function createEditorComponent(): EditorState {
                 this.historyVersion += 1;
                 this.project.segments = parsed;
                 this.project.transcription_source = 'manual';
+                this.selectedSegmentIndex = 0;
                 lastFocusedSegmentsJson = '';
 
                 await this.syncSegmentsNow();
@@ -1178,11 +1771,10 @@ export function createEditorComponent(): EditorState {
 
         seekToSegment(segment: SubtitleSegment): void {
             const videoEl = document.getElementById('editor-video-player') as HTMLVideoElement | null;
-            if (!videoEl) {
-                return;
-            }
             const target = Math.max(0, Number(segment.start_seconds) || 0);
-            videoEl.currentTime = target;
+            if (videoEl) {
+                videoEl.currentTime = target;
+            }
             this.currentTime = target;
             this.scheduleWaveformRedraw();
         },
@@ -1231,7 +1823,7 @@ export function createEditorComponent(): EditorState {
                 }
                 this.saveStatusText = 'Tersimpan';
             } catch {
-                this.saveStatusText = 'Gagal simpan otomatis';
+                this.saveStatusText = 'Gagal simpan';
             } finally {
                 this.isSaving = false;
             }
@@ -1439,6 +2031,14 @@ export function createEditorComponent(): EditorState {
 
         closeShortcutsModal(): void {
             this.showShortcutsModal = false;
+        },
+
+        openExportModal(): void {
+            this.showExportModal = true;
+        },
+
+        closeExportModal(): void {
+            this.showExportModal = false;
         },
     };
 }

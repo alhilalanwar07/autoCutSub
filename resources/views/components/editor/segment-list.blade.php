@@ -1,35 +1,14 @@
-<section class="space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-5 shadow-sm">
-    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+<section class="flex h-full min-h-0 flex-col p-3.5 sm:p-4">
+    <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2.5">
         <div>
-            <span class="text-xs font-semibold uppercase tracking-wider text-indigo-400">Langkah 3</span>
-            <h3 class="text-base font-semibold text-white">Editor Segmen Subtitle</h3>
+            <span class="text-[10px] font-semibold uppercase tracking-wider text-indigo-400">Langkah 3</span>
+            <h3 class="text-sm font-semibold text-white">Daftar Cue Subtitle</h3>
         </div>
 
-        <div class="flex flex-wrap items-center gap-1.5">
-            <button
-                type="button"
-                @click="undoSegments()"
-                :disabled="!canUndo"
-                aria-label="Urungkan perubahan segmen"
-                title="Undo (Ctrl+Z)"
-                class="inline-flex min-h-[40px] items-center rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-[30px]"
-            >
-                Undo
-            </button>
-            <button
-                type="button"
-                @click="redoSegments()"
-                :disabled="!canRedo"
-                aria-label="Ulangi perubahan segmen"
-                title="Redo (Ctrl+Shift+Z)"
-                class="inline-flex min-h-[40px] items-center rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-[30px]"
-            >
-                Redo
-            </button>
-
+        <div class="flex flex-wrap items-center gap-1">
             <label
                 for="editor-srt-import-file"
-                class="inline-flex min-h-[40px] cursor-pointer items-center rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 sm:min-h-[30px]"
+                class="inline-flex min-h-[34px] cursor-pointer items-center rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] font-semibold text-slate-200 transition hover:bg-slate-700 sm:min-h-[28px]"
             >
                 <span>Impor .SRT</span>
                 <input
@@ -47,23 +26,23 @@
                 @click="showFindReplace = !showFindReplace"
                 :aria-expanded="showFindReplace.toString()"
                 :class="showFindReplace ? 'border-indigo-500 bg-indigo-500/20 text-indigo-200' : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'"
-                class="inline-flex min-h-[40px] items-center rounded-lg border px-2.5 py-1 text-xs font-semibold transition sm:min-h-[30px]"
+                class="inline-flex min-h-[34px] items-center rounded-lg border px-2 py-1 text-[11px] font-semibold transition sm:min-h-[28px]"
             >
-                Cari &amp; Ganti
+                Cari
             </button>
 
             <button
                 type="button"
                 @click="addSegment()"
-                class="inline-flex min-h-[40px] items-center rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 sm:min-h-[30px]"
+                class="inline-flex min-h-[34px] items-center rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] font-semibold text-slate-200 transition hover:bg-slate-700 sm:min-h-[28px]"
             >
-                + Segmen
+                + Cue
             </button>
 
             <button
                 type="button"
                 @click="sortSegments()"
-                class="inline-flex min-h-[40px] items-center rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 sm:min-h-[30px]"
+                class="inline-flex min-h-[34px] items-center rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] font-semibold text-slate-200 transition hover:bg-slate-700 sm:min-h-[28px]"
             >
                 Urutkan
             </button>
@@ -71,18 +50,41 @@
             <button
                 type="button"
                 @click="syncSegmentsNow()"
-                class="inline-flex min-h-[40px] items-center rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-emerald-500 sm:min-h-[30px]"
+                class="inline-flex min-h-[34px] items-center rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white transition hover:bg-emerald-500 sm:min-h-[28px]"
             >
                 Simpan
             </button>
         </div>
     </div>
 
+    <!-- Undo / Redo Compact Strip untuk Layar Mobile -->
+    <div class="mt-2 flex shrink-0 items-center justify-between gap-2 md:hidden">
+        <div class="flex items-center gap-1.5">
+            <button
+                type="button"
+                @click="undoSegments()"
+                :disabled="!canUndo"
+                class="inline-flex min-h-[34px] items-center rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-[11px] font-semibold text-slate-200 disabled:opacity-40"
+            >
+                Undo
+            </button>
+            <button
+                type="button"
+                @click="redoSegments()"
+                :disabled="!canRedo"
+                class="inline-flex min-h-[34px] items-center rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-[11px] font-semibold text-slate-200 disabled:opacity-40"
+            >
+                Redo
+            </button>
+        </div>
+        <span class="text-[11px] text-slate-300" x-text="saveStatusText"></span>
+    </div>
+
     <!-- Panel Cari & Ganti Massal -->
     <div
         x-show="showFindReplace"
         x-cloak
-        class="space-y-2.5 rounded-xl border border-indigo-500/30 bg-slate-950/80 p-3 text-xs"
+        class="mt-2.5 shrink-0 space-y-2 rounded-xl border border-indigo-500/30 bg-slate-950/80 p-2.5 text-xs"
     >
         <div class="grid gap-2 sm:grid-cols-2">
             <div>
@@ -95,7 +97,7 @@
                     type="text"
                     x-model="findQuery"
                     placeholder="Kata yang dicari..."
-                    class="mt-1 block w-full rounded-lg border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-400"
+                    class="mt-1 block w-full rounded-lg border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-100 placeholder-slate-400"
                 >
             </div>
             <div>
@@ -108,7 +110,7 @@
                     type="text"
                     x-model="replaceQuery"
                     placeholder="Teks pengganti..."
-                    class="mt-1 block w-full rounded-lg border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-400"
+                    class="mt-1 block w-full rounded-lg border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-100 placeholder-slate-400"
                 >
             </div>
         </div>
@@ -122,7 +124,7 @@
                     x-model="findCaseSensitive"
                     class="h-4 w-4 rounded border-slate-700 bg-slate-900 text-indigo-500"
                 >
-                <label for="segment-find-case" class="cursor-pointer text-slate-300">
+                <label for="segment-find-case" class="cursor-pointer text-[11px] text-slate-300">
                     Peka huruf besar/kecil
                 </label>
             </div>
@@ -130,7 +132,7 @@
             <button
                 type="button"
                 @click="applyFindReplace()"
-                class="inline-flex min-h-[36px] items-center rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white transition hover:bg-indigo-500 sm:min-h-[30px]"
+                class="inline-flex min-h-[32px] items-center rounded-lg bg-indigo-600 px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-500"
             >
                 Ganti Semua
             </button>
@@ -141,38 +143,42 @@
         x-show="invalidSegmentCount > 0"
         x-cloak
         role="alert"
-        class="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
+        class="mt-2.5 shrink-0 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
     >
-        Terdapat <span class="font-bold" x-text="invalidSegmentCount"></span> segmen bermasalah. Periksa waktu atau teks yang kosong di bawah.
+        Terdapat <span class="font-bold" x-text="invalidSegmentCount"></span> cue bermasalah. Periksa waktu atau teks di bawah.
     </div>
 
-    <div id="editor-segments-mount" class="max-h-80 space-y-2.5 overflow-y-auto pr-1">
+    <div id="editor-segments-mount" class="mt-2.5 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
         <template x-if="project.segments.length === 0">
-            <p class="py-6 text-center text-xs text-slate-300">
-                Belum ada segmen subtitle. Jalankan Auto Subtitle, impor .SRT, atau klik "+ Segmen".
-            </p>
+            <div class="rounded-xl border border-dashed border-slate-800 px-4 py-8 text-center">
+                <p class="text-xs font-medium text-slate-300">Belum ada cue subtitle.</p>
+                <p class="mt-1 text-[11px] text-slate-400">
+                    Jalankan Auto Subtitle, impor berkas .SRT, atau tekan "+ Cue".
+                </p>
+            </div>
         </template>
 
         <template x-for="(seg, idx) in project.segments" :key="idx">
             <div
+                :id="'segment-card-' + idx"
                 :class="[
                     getSegmentIssue(idx)?.severity === 'error'
                         ? 'border-rose-500/60 bg-rose-950/20'
-                        : (currentTime >= seg.start_seconds && currentTime <= seg.end_seconds
+                        : (selectedSegmentIndex === idx || (currentTime >= seg.start_seconds && currentTime <= seg.end_seconds)
                             ? 'border-indigo-500 bg-indigo-950/30'
                             : 'border-slate-800 bg-slate-950/80')
                 ]"
-                class="space-y-2 rounded-xl border p-3 text-xs transition"
+                class="space-y-2 rounded-xl border p-2.5 text-xs transition"
             >
-                <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center justify-between gap-1.5">
                     <button
                         type="button"
-                        @click="seekToSegment(seg)"
-                        class="inline-flex min-h-[34px] items-center rounded bg-slate-800 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-indigo-300 hover:bg-slate-700 sm:min-h-[26px]"
+                        @click="selectedSegmentIndex = idx; seekToSegment(seg)"
+                        class="inline-flex min-h-[30px] items-center rounded bg-slate-800 px-2 py-0.5 font-mono text-[11px] font-semibold text-indigo-300 hover:bg-slate-700 sm:min-h-[24px]"
                         x-text="'#' + (idx + 1)"
                     ></button>
 
-                    <div class="flex flex-wrap items-center gap-1.5">
+                    <div class="flex flex-wrap items-center gap-1">
                         <label :for="'seg-start-' + idx" class="sr-only" x-text="'Waktu mulai segmen ' + (idx + 1)"></label>
                         <input
                             :id="'seg-start-' + idx"
@@ -181,10 +187,10 @@
                             step="0.1"
                             min="0"
                             x-model.number="seg.start_seconds"
-                            @focus="captureSegmentSnapshot()"
+                            @focus="captureSegmentSnapshot(); selectedSegmentIndex = idx"
                             @input="scheduleSyncSegments()"
                             :aria-invalid="getSegmentIssue(idx)?.severity === 'error' ? 'true' : 'false'"
-                            class="w-20 rounded border-slate-700 bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-100"
+                            class="w-[68px] rounded border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-[11px] text-slate-100"
                         >
                         <span class="text-slate-400" aria-hidden="true">&rarr;</span>
                         <label :for="'seg-end-' + idx" class="sr-only" x-text="'Waktu selesai segmen ' + (idx + 1)"></label>
@@ -195,17 +201,17 @@
                             step="0.1"
                             min="0"
                             x-model.number="seg.end_seconds"
-                            @focus="captureSegmentSnapshot()"
+                            @focus="captureSegmentSnapshot(); selectedSegmentIndex = idx"
                             @input="scheduleSyncSegments()"
                             :aria-invalid="getSegmentIssue(idx)?.severity === 'error' ? 'true' : 'false'"
-                            class="w-20 rounded border-slate-700 bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-100"
+                            class="w-[68px] rounded border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-[11px] text-slate-100"
                         >
 
                         <button
                             type="button"
                             @click="splitSegmentAt(idx)"
                             title="Bagi segmen menjadi 2"
-                            class="inline-flex min-h-[34px] items-center rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700 sm:min-h-[26px]"
+                            class="inline-flex min-h-[30px] items-center rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-200 hover:bg-slate-700 sm:min-h-[24px]"
                         >
                             Bagi
                         </button>
@@ -215,7 +221,7 @@
                             x-show="idx < project.segments.length - 1"
                             @click="mergeSegmentWithNext(idx)"
                             title="Gabung dengan segmen berikutnya"
-                            class="inline-flex min-h-[34px] items-center rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700 sm:min-h-[26px]"
+                            class="inline-flex min-h-[30px] items-center rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-200 hover:bg-slate-700 sm:min-h-[24px]"
                         >
                             Gabung
                         </button>
@@ -223,7 +229,8 @@
                         <button
                             type="button"
                             @click="removeSegment(idx)"
-                            class="inline-flex min-h-[34px] items-center rounded bg-rose-500/15 px-2 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/30 sm:min-h-[26px]"
+                            aria-label="Hapus segmen"
+                            class="inline-flex min-h-[30px] items-center rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300 hover:bg-rose-500/30 sm:min-h-[24px]"
                         >
                             Hapus
                         </button>
@@ -237,7 +244,7 @@
                         :name="'segments[' + idx + '][text]'"
                         rows="2"
                         x-model="seg.text"
-                        @focus="captureSegmentSnapshot()"
+                        @focus="captureSegmentSnapshot(); selectedSegmentIndex = idx"
                         @input="scheduleSyncSegments()"
                         :aria-invalid="getSegmentIssue(idx)?.severity === 'error' ? 'true' : 'false'"
                         class="block w-full rounded-lg border-slate-700 bg-slate-900 text-xs text-slate-100 focus:border-indigo-500 focus:ring-indigo-500"

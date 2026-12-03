@@ -16,7 +16,7 @@
     <div
         x-show="showShortcutsModal"
         x-transition
-        class="relative z-10 w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 text-slate-100 shadow-2xl"
+        class="relative z-10 w-full max-w-md rounded-2xl border border-slate-800 bg-[#0D1424] p-6 text-slate-100 shadow-2xl"
     >
         <div class="flex items-center justify-between border-b border-slate-800 pb-3">
             <h2 id="shortcuts-modal-title" class="text-base font-semibold text-white">Pintasan Keyboard Studio</h2>
@@ -30,14 +30,18 @@
             </button>
         </div>
 
-        <dl class="mt-4 space-y-2.5 text-xs">
+        <dl class="mt-4 space-y-2 text-xs">
             <div class="flex items-center justify-between gap-4 rounded-lg bg-slate-950/70 px-3 py-2">
                 <dt class="text-slate-200">Putar / Jeda Video</dt>
-                <dd><kbd class="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-indigo-300">Space</kbd></dd>
+                <dd><kbd class="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-indigo-300">Space / K</kbd></dd>
             </div>
             <div class="flex items-center justify-between gap-4 rounded-lg bg-slate-950/70 px-3 py-2">
                 <dt class="text-slate-200">Mundur / Maju 2 Detik</dt>
-                <dd><kbd class="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-indigo-300">Alt + &larr; / &rarr;</kbd></dd>
+                <dd><kbd class="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-indigo-300">J / L atau Alt+&larr;/&rarr;</kbd></dd>
+            </div>
+            <div class="flex items-center justify-between gap-4 rounded-lg bg-slate-950/70 px-3 py-2">
+                <dt class="text-slate-200">Lompat Cue Sebelum / Berikutnya</dt>
+                <dd><kbd class="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-indigo-300">[ / ]</kbd></dd>
             </div>
             <div class="flex items-center justify-between gap-4 rounded-lg bg-slate-950/70 px-3 py-2">
                 <dt class="text-slate-200">Simpan Proyek &amp; Segmen</dt>
