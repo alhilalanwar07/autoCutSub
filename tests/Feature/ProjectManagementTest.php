@@ -173,4 +173,97 @@ class ProjectManagementTest extends TestCase
 
         $this->assertDatabaseMissing('subtitle_style_presets', ['id' => $firstId]);
     }
+
+    public function test_dashboard_supports_search_and_status_filter_scoped_to_authenticated_user(): void
+    {
+        $owner = User::factory()->create();
+        $otherUser = User::factory()->create();
+
+        Project::factory()->for($owner)->create([
+            'title' => 'Panduan Video Subtitled Satu',
+            'source_filename' => 'laravel-hostinger-ep1.mp4',
+            'status' => 'subtitled',
+        ]);
+        Project::factory()->for($owner)->create([
+            'title' => 'Podcast Bisnis Minggu Ini',
+            'source_filename' => 'podcast-raw.mov',
+            'status' => 'draft',
+        ]);
+        Project::factory()->for($owner)->create([
+            'title' => 'ShortsTips Editing',
+            'source_filename' => 'hostinger-clip.mp4',
+            'status' => 'exported',
+        ]);
+        Project::factory()->for($otherUser)->create([
+            'title' => 'Rahasia Hostinger Milik Orang Lain',
+            'source_filename' => 'secret-laravel.mp4',
+            'status' => 'subtitled',
+        ]);
+
+        // Search by title & source_filename scoped to owner
+        $this->actingAs($owner)
+            ->get(route('dashboard', ['q' => 'hostinger']))
+            ->assertOk()
+            ->assertSee('Panduan Video Subtitled Satu')
+            ->assertSee('ShortsTips Editing')
+            ->assertDontSee('Podcast Bisnis Minggu Ini')
+            ->assertDontSee('Rahasia Hostinger Milik Orang Lain');
+
+        // Filter by status
+        $this->actingAs($owner)
+            ->get(route('dashboard', ['status' => 'subtitled']))
+            ->assertOk()
+            ->assertSee('Panduan Video Subtitled Satu')
+            ->assertDontSee('Podcast Bisnis Minggu Ini')
+            ->assertDontSee('ShortsTips Editing')
+            ->assertDontSee('Rahasia Hostinger Milik Orang Lain');
+
+        // Combined filter
+        $this->actingAs($owner)
+            ->get(route('dashboard', ['q' => 'Subtitled', 'status' => 'exported']))
+            ->assertOk()
+            ->assertDontSee('Panduan Video Subtitled Satu')
+            ->assertSee('Tidak ada proyek yang cocok dengan filter pencarian.');
+
+        // Invalid status query safely ignored
+        $this->actingAs($owner)
+            ->get(route('dashboard', ['status' => 'invalid_status']))
+            ->assertOk()
+            ->assertSee('Panduan Video Subtitled Satu')
+            ->assertSee('Podcast Bisnis Minggu Ini');
+    }
+
+    public function test_public_and_authenticated_views_use_self_hosted_fonts_and_favicon(): void
+    {
+        $user = User::factory()->create();
+        $project = Project::factory()->for($user)->create();
+
+        $this->get('/')
+            ->assertOk()
+            ->assertSee('/favicon.svg', false)
+            ->assertDontSee('fonts.bunny.net', false);
+
+        $this->get(route('login'))
+            ->assertOk()
+            ->assertSee('/favicon.svg', false)
+            ->assertDontSee('fonts.bunny.net', false);
+
+        $this->actingAs($user)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('/favicon.svg', false)
+            ->assertDontSee('fonts.bunny.net', false);
+
+        $this->actingAs($user)
+            ->get(route('profile.edit'))
+            ->assertOk()
+            ->assertSee('/favicon.svg', false)
+            ->assertDontSee('fonts.bunny.net', false);
+
+        $this->actingAs($user)
+            ->get(route('projects.editor', $project))
+            ->assertOk()
+            ->assertSee('/favicon.svg', false)
+            ->assertDontSee('fonts.bunny.net', false);
+    }
 }

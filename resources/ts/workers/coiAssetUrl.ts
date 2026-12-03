@@ -6,10 +6,7 @@ export function toCoiAssetUrl(assetPath: string): string {
         return resolved.href;
     }
 
-    if (
-        resolved.pathname.startsWith('/build/assets/') ||
-        resolved.pathname.startsWith('/vendor/ffmpeg/')
-    ) {
+    if (resolved.pathname.startsWith('/build/assets/') || resolved.pathname.startsWith('/vendor/ffmpeg/')) {
         return `${window.location.origin}/coi-assets${resolved.pathname}${resolved.search}`;
     }
 

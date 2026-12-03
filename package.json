@@ -6,19 +6,48 @@
         "copy:assets": "node scripts/copy-ffmpeg-assets.mjs",
         "build": "node scripts/copy-ffmpeg-assets.mjs && vite build",
         "dev": "vite",
-        "typecheck": "tsc --noEmit"
+        "typecheck": "tsc --noEmit",
+        "lint": "eslint resources/ts resources/js tests/ts scripts",
+        "format": "prettier --write \"resources/{ts,js,css}/**/*.{ts,js,css}\" \"tests/ts/**/*.ts\" \"scripts/**/*.mjs\"",
+        "format:check": "prettier --check \"resources/{ts,js,css}/**/*.{ts,js,css}\" \"tests/ts/**/*.ts\" \"scripts/**/*.mjs\"",
+        "test:ts": "vitest run",
+        "check": "npm run typecheck && npm run lint && npm run format:check && npm run test:ts",
+        "prepare": "node scripts/setup-husky.mjs"
+    },
+    "lint-staged": {
+        "resources/{ts,js}/**/*.{ts,js}": [
+            "eslint --fix",
+            "prettier --write"
+        ],
+        "tests/ts/**/*.ts": [
+            "eslint --fix",
+            "prettier --write"
+        ],
+        "resources/css/**/*.css": [
+            "prettier --write"
+        ]
     },
     "devDependencies": {
+        "@eslint/js": "^9.39.0",
+        "@fontsource/lato": "^5.2.6",
+        "@fontsource/poppins": "^5.2.6",
         "@tailwindcss/forms": "^0.5.2",
-        "@tailwindcss/vite": "^4.0.0",
         "alpinejs": "^3.4.2",
         "autoprefixer": "^10.4.2",
-        "axios": "^1.11.0",
         "concurrently": "^9.0.1",
+        "eslint": "^9.39.0",
+        "globals": "^16.5.0",
+        "husky": "^9.1.7",
+        "jsdom": "^27.0.0",
         "laravel-vite-plugin": "^2.0.0",
+        "lint-staged": "^15.5.2",
         "postcss": "^8.4.31",
+        "prettier": "^3.6.2",
+        "prettier-plugin-tailwindcss": "^0.6.14",
         "tailwindcss": "^3.1.0",
         "typescript": "^5.9.3",
+        "typescript-eslint": "^8.46.0",
+        "vitest": "^3.2.4",
         "vite": "^7.0.7"
     },
     "dependencies": {

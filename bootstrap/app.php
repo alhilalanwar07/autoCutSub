@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Middleware\CrossOriginIsolation;
+use App\Http\Middleware\EnsureRegistrationEnabled;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -12,8 +14,8 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
-            'coi' => \App\Http\Middleware\CrossOriginIsolation::class,
-            'registration.enabled' => \App\Http\Middleware\EnsureRegistrationEnabled::class,
+            'coi' => CrossOriginIsolation::class,
+            'registration.enabled' => EnsureRegistrationEnabled::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

@@ -13,11 +13,15 @@ export function formatSrtTimestamp(seconds: number): string {
     const secs = Math.floor(remAfterMinutes / 1_000);
     const ms = remAfterMinutes % 1_000;
 
-    return [
-        String(hours).padStart(2, '0'),
-        String(minutes).padStart(2, '0'),
-        String(secs).padStart(2, '0'),
-    ].join(':') + ',' + String(ms).padStart(3, '0');
+    return (
+        [
+            String(hours).padStart(2, '0'),
+            String(minutes).padStart(2, '0'),
+            String(secs).padStart(2, '0'),
+        ].join(':') +
+        ',' +
+        String(ms).padStart(3, '0')
+    );
 }
 
 export function formatDisplayTime(seconds: number): string {

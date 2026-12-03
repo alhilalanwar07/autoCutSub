@@ -93,7 +93,9 @@ export function buildAssContent(
         const start = Math.max(0, Number(seg.start_seconds) || 0);
         const end = Math.max(start + 0.05, Number(seg.end_seconds) || start + 0.5);
 
-        lines.push(`Dialogue: 0,${formatAssTimestamp(start)},${formatAssTimestamp(end)},Default,,0,0,0,,${text}`);
+        lines.push(
+            `Dialogue: 0,${formatAssTimestamp(start)},${formatAssTimestamp(end)},Default,,0,0,0,,${text}`
+        );
     }
 
     return lines.join('\n') + '\n';

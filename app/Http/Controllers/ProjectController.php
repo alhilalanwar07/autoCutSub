@@ -14,19 +14,37 @@ use Illuminate\View\View;
 
 class ProjectController extends Controller
 {
+    private const ALLOWED_STATUSES = ['draft', 'cut_ready', 'subtitled', 'exported'];
+
     /**
      * Display the authenticated user's project history dashboard.
      */
     public function index(Request $request): View
     {
+        $search = trim((string) $request->query('q', ''));
+        $rawStatus = (string) $request->query('status', '');
+        $status = in_array($rawStatus, self::ALLOWED_STATUSES, true) ? $rawStatus : '';
+
         $projects = $request->user()
             ->projects()
             ->withCount('segments')
+            ->when($search !== '', function ($query) use ($search) {
+                $query->where(function ($nested) use ($search) {
+                    $nested->where('title', 'like', '%'.$search.'%')
+                        ->orWhere('source_filename', 'like', '%'.$search.'%');
+                });
+            })
+            ->when($status !== '', fn ($query) => $query->where('status', $status))
             ->latest('updated_at')
-            ->paginate(12);
+            ->paginate(12)
+            ->withQueryString();
 
         return view('dashboard', [
             'projects' => $projects,
+            'filters' => [
+                'q' => $search,
+                'status' => $status,
+            ],
         ]);
     }
 

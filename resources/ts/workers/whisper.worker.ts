@@ -1,4 +1,9 @@
-import { env, pipeline, type AutomaticSpeechRecognitionOutput, type ProgressInfo } from '@huggingface/transformers';
+import {
+    env,
+    pipeline,
+    type AutomaticSpeechRecognitionOutput,
+    type ProgressInfo,
+} from '@huggingface/transformers';
 import type { LocalWhisperModel, SubtitleSegment } from '../types';
 
 env.allowLocalModels = false;
@@ -157,9 +162,10 @@ self.onmessage = async (event: MessageEvent<TranscribeRequestMessage>) => {
                 }
 
                 const rawStart = Number(chunk.timestamp?.[0] ?? 0);
-                const rawEnd = chunk.timestamp?.[1] !== null && chunk.timestamp?.[1] !== undefined
-                    ? Number(chunk.timestamp[1])
-                    : durationSeconds;
+                const rawEnd =
+                    chunk.timestamp?.[1] !== null && chunk.timestamp?.[1] !== undefined
+                        ? Number(chunk.timestamp[1])
+                        : durationSeconds;
 
                 const start = Math.max(0, Number(rawStart.toFixed(3)));
                 const end = Math.max(start + 0.1, Number(rawEnd.toFixed(3)));

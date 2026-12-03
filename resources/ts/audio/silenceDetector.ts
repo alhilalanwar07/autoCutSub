@@ -190,8 +190,7 @@ export function detectSpeechSegments(
     }
 
     // Drop tiny < 80ms noise spikes unless that would remove the only segment
-    const filtered =
-        merged.length > 1 ? merged.filter((seg) => seg.end - seg.start >= 0.08) : merged;
+    const filtered = merged.length > 1 ? merged.filter((seg) => seg.end - seg.start >= 0.08) : merged;
 
     const speechSegments = (filtered.length > 0 ? filtered : merged).map((seg) => ({
         start: Number(seg.start.toFixed(3)),
@@ -273,9 +272,7 @@ export function drawWaveform(
 
         for (let i = 0; i < barCount; i++) {
             const timeMid = ((i + 0.5) / barCount) * safeDuration;
-            const isSpeech = speechSegments.some(
-                (seg) => timeMid >= seg.start && timeMid <= seg.end
-            );
+            const isSpeech = speechSegments.some((seg) => timeMid >= seg.start && timeMid <= seg.end);
 
             const amplitude = Math.max(0.06, peaks[i]);
             const halfH = amplitude * maxBarHalfHeight;

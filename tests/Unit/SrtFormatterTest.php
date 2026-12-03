@@ -9,7 +9,7 @@ class SrtFormatterTest extends TestCase
 {
     public function test_it_formats_timestamps_including_negative_and_millisecond_carryover(): void
     {
-        $formatter = new SrtFormatter();
+        $formatter = new SrtFormatter;
 
         $this->assertSame('00:00:00,000', $formatter->formatTimestamp(-1.25));
         $this->assertSame('00:00:00,000', $formatter->formatTimestamp(0.0));
@@ -20,7 +20,7 @@ class SrtFormatterTest extends TestCase
 
     public function test_it_formats_multiple_segments_and_skips_blank_cues(): void
     {
-        $formatter = new SrtFormatter();
+        $formatter = new SrtFormatter;
 
         $srt = $formatter->format([
             [
@@ -47,7 +47,7 @@ class SrtFormatterTest extends TestCase
 
     public function test_it_returns_empty_string_when_no_valid_segments_exist(): void
     {
-        $formatter = new SrtFormatter();
+        $formatter = new SrtFormatter;
 
         $this->assertSame('', $formatter->format([]));
         $this->assertSame('', $formatter->format([

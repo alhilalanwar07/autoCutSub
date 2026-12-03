@@ -68,15 +68,14 @@ export class FfmpegService {
         const timeoutPromise = new Promise<never>((_resolve, reject) => {
             timer = setTimeout(() => {
                 controller.abort();
-                reject(new Error(`Timeout memuat FFmpeg.wasm setelah ${Math.round(timeoutMs / 1000)} detik.`));
+                reject(
+                    new Error(`Timeout memuat FFmpeg.wasm setelah ${Math.round(timeoutMs / 1000)} detik.`)
+                );
             }, timeoutMs);
         });
 
         try {
-            await Promise.race([
-                instance.load(config, { signal: controller.signal }),
-                timeoutPromise,
-            ]);
+            await Promise.race([instance.load(config, { signal: controller.signal }), timeoutPromise]);
         } catch (error) {
             try {
                 instance.terminate();
@@ -209,7 +208,9 @@ export class FfmpegService {
         onStatus?: (message: string) => void
     ): Promise<Blob> {
         if (keptSegments.length === 0) {
-            throw new Error('Tidak ada segmen suara untuk dipertahankan. Turunkan threshold dB atau lewati Auto Cut.');
+            throw new Error(
+                'Tidak ada segmen suara untuk dipertahankan. Turunkan threshold dB atau lewati Auto Cut.'
+            );
         }
 
         if (
@@ -244,7 +245,14 @@ export class FfmpegService {
 
             onStatus?.('Memotong & menggabungkan video...');
             if (keptSegments.length <= 30) {
-                await this.renderConcatBatch(ffmpeg, inputName, outputName, keptSegments, hasAudio, tempFiles);
+                await this.renderConcatBatch(
+                    ffmpeg,
+                    inputName,
+                    outputName,
+                    keptSegments,
+                    hasAudio,
+                    tempFiles
+                );
             } else {
                 const batchSize = 20;
                 const batchOutputs: string[] = [];
@@ -254,7 +262,15 @@ export class FfmpegService {
                     const slice = keptSegments.slice(batchIdx * batchSize, (batchIdx + 1) * batchSize);
                     const batchName = `cut_batch_${batchIdx}.mp4`;
                     tempFiles.push(batchName);
-                    await this.renderConcatBatch(ffmpeg, inputName, batchName, slice, hasAudio, tempFiles, `batch_${batchIdx}`);
+                    await this.renderConcatBatch(
+                        ffmpeg,
+                        inputName,
+                        batchName,
+                        slice,
+                        hasAudio,
+                        tempFiles,
+                        `batch_${batchIdx}`
+                    );
                     batchOutputs.push(batchName);
                     onProgress?.(Math.min(92, Math.round(((batchIdx + 1) / totalBatches) * 90)));
                 }
@@ -326,14 +342,7 @@ export class FfmpegService {
         tempFiles.push(scriptName);
         await ffmpeg.writeFile(scriptName, new TextEncoder().encode(filterLines.join(';\n')));
 
-        const args = [
-            '-i',
-            inputName,
-            '-filter_complex_script',
-            scriptName,
-            '-map',
-            '[outv]',
-        ];
+        const args = ['-i', inputName, '-filter_complex_script', scriptName, '-map', '[outv]'];
 
         if (hasAudio) {
             args.push('-map', '[outa]', '-c:a', 'aac', '-b:a', '128k');

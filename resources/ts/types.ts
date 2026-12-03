@@ -109,3 +109,29 @@ export interface WhisperProgressPayload {
     loaded?: number;
     total?: number;
 }
+
+export type ToastType = 'info' | 'success' | 'warning' | 'error';
+
+export interface ToastAction {
+    label: string;
+    handlerKey: 'manual-local-fallback';
+}
+
+export interface ToastItem {
+    id: number;
+    type: ToastType;
+    message: string;
+    action?: ToastAction;
+}
+
+export interface SegmentValidationIssue {
+    severity: 'error' | 'warning';
+    message: string;
+}
+
+export interface BuiltInStyleTemplate {
+    id: string;
+    name: string;
+    description: string;
+    settings: StylePreset;
+}

@@ -12,6 +12,6 @@
     "resolveJsonModule": true,
     "types": ["vite/client"]
   },
-  "include": ["resources/ts/**/*.ts", "resources/js/**/*.js"],
+  "include": ["resources/ts/**/*.ts", "resources/js/**/*.js", "tests/ts/**/*.ts"],
   "exclude": ["resources/ts/workers/ffmpegClassWorker.ts"]
 }
