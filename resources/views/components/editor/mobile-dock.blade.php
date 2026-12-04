@@ -4,6 +4,18 @@
 >
     <button
         type="button"
+        @click="selectCompactTab('clips')"
+        :class="activeCompactTab === 'clips' && mobileDrawerOpen ? 'bg-cyan-500/15 text-cyan-300' : 'text-slate-300 hover:text-white'"
+        class="flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[10px] font-semibold transition"
+    >
+        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7 4v16M17 4v16M3 8h4m10 0h4M3 12h18M3 16h4m10 0h4M4 20h16a1 1 0 001-1V5a1 1 0 00-1-1H4a1 1 0 00-1 1v14a1 1 0 001 1z" />
+        </svg>
+        <span>Klip</span>
+    </button>
+
+    <button
+        type="button"
         @click="selectCompactTab('autocut')"
         :class="activeCompactTab === 'autocut' && mobileDrawerOpen ? 'bg-emerald-500/15 text-emerald-300' : 'text-slate-300 hover:text-white'"
         class="flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[10px] font-semibold transition"
@@ -11,31 +23,31 @@
         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M14.121 14.121L19 19m-7-7l7-7m-7 7l-2.879 2.879M12 12L9.121 9.121m0 5.758a3 3 0 10-4.243-4.243 3 3 0 004.243 4.243zm0-5.758a3 3 0 10-4.243-4.243 3 3 0 004.243 4.243z" />
         </svg>
-        <span>Auto Cut</span>
+        <span>Potong</span>
     </button>
 
     <button
         type="button"
-        @click="selectCompactTab('subtitle')"
-        :class="activeCompactTab === 'subtitle' && mobileDrawerOpen ? 'bg-indigo-500/15 text-indigo-300' : 'text-slate-300 hover:text-white'"
+        @click="selectCompactTab('frame')"
+        :class="activeCompactTab === 'frame' && mobileDrawerOpen ? 'bg-indigo-500/15 text-indigo-300' : 'text-slate-300 hover:text-white'"
         class="flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[10px] font-semibold transition"
     >
         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h4a1 1 0 010 2H6v3a1 1 0 01-2 0V5zm16 0a1 1 0 00-1-1h-4a1 1 0 000 2h3v3a1 1 0 002 0V5zM4 19a1 1 0 001 1h4a1 1 0 000-2H6v-3a1 1 0 00-2 0v4zm16 0a1 1 0 01-1 1h-4a1 1 0 010-2h3v-3a1 1 0 012 0v4z" />
         </svg>
-        <span>Subtitle AI</span>
+        <span>Frame</span>
     </button>
 
     <button
         type="button"
         @click="selectCompactTab('segments')"
-        :class="activeCompactTab === 'segments' && mobileDrawerOpen ? 'bg-indigo-500/15 text-indigo-300' : 'text-slate-300 hover:text-white'"
+        :class="(activeCompactTab === 'segments' || activeCompactTab === 'subtitle') && mobileDrawerOpen ? 'bg-indigo-500/15 text-indigo-300' : 'text-slate-300 hover:text-white'"
         class="relative flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[10px] font-semibold transition"
     >
         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h10M4 18h14" />
         </svg>
-        <span>Segmen (<span x-text="project.segments.length"></span>)</span>
+        <span>Sub (<span x-text="project.segments.length"></span>)</span>
     </button>
 
     <button

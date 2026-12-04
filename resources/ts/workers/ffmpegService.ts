@@ -1,15 +1,10 @@
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import ffmpegWorkerUrl from './ffmpegClassWorker?worker&url';
 import { toCoiAssetUrl } from './coiAssetUrl';
-import type { StylePreset, SubtitleSegment, TimeRange, VideoExportOptions } from '../types';
-import { buildAssContent, buildDrawtextFilterScript } from '../subtitles/assBuilder';
+import type { ClipperConfig, StylePreset, SubtitleSegment, TimeRange, VideoExportOptions } from '../types';
 import { normalizeFontFamily } from '../subtitles/srtClient';
-import {
-    buildAudioExportArgs,
-    buildVideoTransformGraph,
-    DEFAULT_VIDEO_EXPORT_OPTIONS,
-    resolveExportProfile,
-} from './exportOptions';
+import { DEFAULT_VIDEO_EXPORT_OPTIONS } from './exportOptions';
+import { compileClipperRenderPlan } from './renderPipeline';
 
 export class FfmpegService {
     private ffmpeg: FFmpeg | null = null;
@@ -435,10 +430,11 @@ export class FfmpegService {
         videoBlob: Blob,
         segments: SubtitleSegment[],
         style: StylePreset,
-        dimensions: { width: number; height: number },
+        dimensions: { width: number; height: number; durationSeconds?: number },
         onProgress?: (pct: number) => void,
         onStatus?: (message: string) => void,
-        exportOptions?: Partial<VideoExportOptions>
+        exportOptions?: Partial<VideoExportOptions>,
+        clipperConfig?: Partial<ClipperConfig> | null
     ): Promise<Blob> {
         const nonEmptySegments = segments.filter((s) => s.text.trim() !== '');
         if (nonEmptySegments.length === 0) {
@@ -449,8 +445,6 @@ export class FfmpegService {
             ...DEFAULT_VIDEO_EXPORT_OPTIONS,
             ...exportOptions,
         };
-        const profile = resolveExportProfile(dimensions.width, dimensions.height, resolvedOptions);
-        const transformGraph = buildVideoTransformGraph(profile, resolvedOptions.aspectRatio);
 
         await this.load(undefined, onStatus);
         const ffmpeg = this.requireInstance();
@@ -477,9 +471,6 @@ export class FfmpegService {
             await ffmpeg.writeFile('/fonts/font.ttf', new Uint8Array(await fontResponse.arrayBuffer()));
             await ffmpeg.writeFile(inputName, new Uint8Array(await videoBlob.arrayBuffer()));
 
-            onStatus?.(
-                `Merender burn-in subtitle MP4 (${profile.width}×${profile.height}, CRF ${profile.crf})...`
-            );
             const hasAudio = await this.hasAudioStream(inputName);
             const useAss = await this.supportsAssFilter();
             const canLoudnorm =
@@ -491,31 +482,35 @@ export class FfmpegService {
                 );
             }
 
-            let fullFilterGraph = '';
-            if (useAss) {
-                tempFiles.push('subs.ass');
-                const assText = buildAssContent(nonEmptySegments, style, profile.width, profile.height);
-                await ffmpeg.writeFile('subs.ass', new TextEncoder().encode(assText));
-                fullFilterGraph = `${transformGraph};[reframed]ass=subs.ass:fontsdir=/fonts[outv]`;
-            } else {
-                const { filterScript, textFiles } = buildDrawtextFilterScript(
-                    nonEmptySegments,
-                    style,
-                    profile.width,
-                    profile.height,
-                    'reframed'
-                );
+            const renderPlan = compileClipperRenderPlan({
+                sourceWidth: dimensions.width,
+                sourceHeight: dimensions.height,
+                durationSeconds: dimensions.durationSeconds ?? 0,
+                hasAudio,
+                supportsAss: useAss,
+                supportsLoudnorm: canLoudnorm,
+                segments: nonEmptySegments,
+                style,
+                exportOptions: resolvedOptions,
+                clipperConfig,
+            });
 
-                for (const tf of textFiles) {
+            onStatus?.(
+                `Merender burn-in subtitle MP4 (${renderPlan.profile.width}×${renderPlan.profile.height}, CRF ${renderPlan.profile.crf})...`
+            );
+
+            if (renderPlan.assContent !== null) {
+                tempFiles.push('subs.ass');
+                await ffmpeg.writeFile('subs.ass', new TextEncoder().encode(renderPlan.assContent));
+            } else {
+                for (const tf of renderPlan.textFiles) {
                     tempFiles.push(tf.filename);
                     await ffmpeg.writeFile(tf.filename, new TextEncoder().encode(tf.content));
                 }
-
-                fullFilterGraph = `${transformGraph};${filterScript}`;
             }
 
             tempFiles.push('filter_export.txt');
-            await ffmpeg.writeFile('filter_export.txt', new TextEncoder().encode(fullFilterGraph));
+            await ffmpeg.writeFile('filter_export.txt', new TextEncoder().encode(renderPlan.filterComplex));
 
             const args = [
                 '-i',
@@ -524,18 +519,13 @@ export class FfmpegService {
                 'filter_export.txt',
                 '-map',
                 '[outv]',
-                ...buildAudioExportArgs(
-                    hasAudio,
-                    resolvedOptions.normalizeAudio,
-                    canLoudnorm,
-                    profile.audioBitrate
-                ),
+                ...renderPlan.audioArgs,
                 '-c:v',
                 'libx264',
                 '-preset',
-                profile.preset,
+                renderPlan.profile.preset,
                 '-crf',
-                String(profile.crf),
+                String(renderPlan.profile.crf),
                 '-pix_fmt',
                 'yuv420p',
                 '-movflags',

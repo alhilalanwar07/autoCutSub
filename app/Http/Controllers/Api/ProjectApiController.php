@@ -19,7 +19,7 @@ class ProjectApiController extends Controller
     {
         $projects = $request->user()
             ->projects()
-            ->withCount('segments')
+            ->withCount(['segments', 'clips'])
             ->latest('updated_at')
             ->get()
             ->map(static fn (Project $project): array => $project->toEditorPayload());
@@ -41,10 +41,11 @@ class ProjectApiController extends Controller
             'local_model' => $validated['local_model'] ?? 'whisper-small',
             'cut_settings' => Project::DEFAULT_CUT_SETTINGS,
             'style_preset' => Project::DEFAULT_STYLE_PRESET,
+            'clipper_config' => Project::DEFAULT_CLIPPER_CONFIG,
             'status' => 'draft',
         ]);
 
-        $project->load('segments');
+        $project->load(['segments', 'clips']);
 
         return response()->json([
             'data' => $project->toEditorPayload(),
@@ -55,7 +56,7 @@ class ProjectApiController extends Controller
     {
         Gate::authorize('view', $project);
 
-        $project->load('segments');
+        $project->load(['segments', 'clips']);
 
         return response()->json([
             'data' => $project->toEditorPayload(),
@@ -76,8 +77,12 @@ class ProjectApiController extends Controller
             $validated['style_preset'] = array_merge($project->resolvedStylePreset(), $validated['style_preset']);
         }
 
+        if (array_key_exists('clipper_config', $validated) && is_array($validated['clipper_config'])) {
+            $validated['clipper_config'] = $project->mergeClipperConfig($validated['clipper_config']);
+        }
+
         $project->update($validated);
-        $project->load('segments');
+        $project->load(['segments', 'clips']);
 
         return response()->json([
             'data' => $project->toEditorPayload(),
@@ -173,7 +178,7 @@ class ProjectApiController extends Controller
                 $project->update($projectUpdates);
             }
 
-            return $project->fresh('segments');
+            return $project->fresh(['segments', 'clips']);
         });
 
         return response()->json([

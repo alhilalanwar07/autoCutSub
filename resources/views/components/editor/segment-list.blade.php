@@ -1,4 +1,21 @@
 <section class="flex h-full min-h-0 flex-col p-3.5 sm:p-4">
+    <div x-show="layoutPreset === 'mobile-portrait'" x-cloak class="mb-2.5 grid shrink-0 grid-cols-2 gap-1 rounded-xl border border-slate-800 bg-slate-950 p-1">
+        <button
+            type="button"
+            @click="selectCompactTab('segments')"
+            class="min-h-[34px] rounded-lg bg-indigo-600 text-xs font-semibold text-white"
+        >
+            Daftar Cue (<span x-text="project.segments.length"></span>)
+        </button>
+        <button
+            type="button"
+            @click="selectCompactTab('subtitle')"
+            class="min-h-[34px] rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800 hover:text-white"
+        >
+            Auto Subtitle AI
+        </button>
+    </div>
+
     <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2.5">
         <div>
             <span class="text-[10px] font-semibold uppercase tracking-wider text-indigo-400">Langkah 3</span>

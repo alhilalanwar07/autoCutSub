@@ -64,6 +64,7 @@ class ProjectController extends Controller
             'local_model' => $validated['local_model'] ?? 'whisper-small',
             'cut_settings' => Project::DEFAULT_CUT_SETTINGS,
             'style_preset' => Project::DEFAULT_STYLE_PRESET,
+            'clipper_config' => Project::DEFAULT_CLIPPER_CONFIG,
             'status' => 'draft',
         ]);
 
@@ -79,7 +80,7 @@ class ProjectController extends Controller
     {
         Gate::authorize('view', $project);
 
-        $project->load('segments');
+        $project->load(['segments', 'clips']);
         $presets = $request->user()->subtitleStylePresets()->latest()->get();
 
         return view('projects.editor', [
@@ -96,7 +97,7 @@ class ProjectController extends Controller
     {
         Gate::authorize('view', $project);
 
-        $project->load('segments');
+        $project->load(['segments', 'clips']);
         $srt = $formatter->format($project->segments);
         $safeFilename = Str::slug($project->title ?: 'autocutsub-subtitle') ?: 'autocutsub-subtitle';
 
@@ -113,7 +114,7 @@ class ProjectController extends Controller
     {
         Gate::authorize('view', $project);
 
-        $project->load('segments');
+        $project->load(['segments', 'clips']);
         $vtt = $exporter->toVtt($project->segments);
         $safeFilename = Str::slug($project->title ?: 'autocutsub-subtitle') ?: 'autocutsub-subtitle';
 
@@ -130,7 +131,7 @@ class ProjectController extends Controller
     {
         Gate::authorize('view', $project);
 
-        $project->load('segments');
+        $project->load(['segments', 'clips']);
         $txt = $exporter->toTxt($project->segments);
         $safeFilename = Str::slug($project->title ?: 'autocutsub-subtitle') ?: 'autocutsub-subtitle';
 

@@ -1,3 +1,7 @@
+import type { ClipperConfig, ProjectClipDto } from './types/clipper';
+
+export * from './types/clipper';
+
 export type TranscriptionMode = 'auto' | 'api' | 'local';
 export type LocalWhisperModel = 'whisper-small' | 'whisper-base';
 export type TranscriptionSource = 'none' | 'groq' | 'local_small' | 'local_base' | 'manual';
@@ -61,9 +65,12 @@ export interface ProjectPayload {
     cut_settings: CutSettings;
     cut_segments: TimeRange[];
     style_preset: StylePreset;
+    clipper_config?: ClipperConfig;
     status: ProjectStatus;
     segments_count: number;
     segments: SubtitleSegment[];
+    clips_count?: number;
+    clips?: ProjectClipDto[];
     updated_at: string | null;
 }
 
@@ -151,9 +158,9 @@ export interface BuiltInStyleTemplate {
 
 export type LayoutPreset = 'mobile-portrait' | 'compact-side' | 'desktop';
 export type SafeZoneMode = 'none' | '9:16' | '16:9';
-export type LeftPanelTab = 'segments' | 'subtitle';
-export type RightPanelTab = 'autocut' | 'style';
-export type CompactPanelTab = 'autocut' | 'subtitle' | 'segments' | 'style';
+export type LeftPanelTab = 'clips' | 'segments' | 'subtitle';
+export type RightPanelTab = 'autocut' | 'frame' | 'style';
+export type CompactPanelTab = 'clips' | 'autocut' | 'frame' | 'segments' | 'subtitle' | 'style';
 
 export interface AutoCutPreset {
     id: string;

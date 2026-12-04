@@ -30,6 +30,7 @@ class UpdateProjectRequest extends FormRequest
             'cut_segments.*.start' => ['required_with:cut_segments', 'numeric', 'min:0'],
             'cut_segments.*.end' => ['required_with:cut_segments', 'numeric', 'gte:cut_segments.*.start'],
             'style_preset' => ['sometimes', 'nullable', 'array'],
+            'clipper_config' => ['sometimes', 'nullable', 'array'],
             'status' => ['sometimes', 'required', 'in:draft,cut_ready,subtitled,exported'],
         ];
     }

@@ -19,7 +19,6 @@ import {
     computeOverlayStyle,
     getOverlayPositionClass,
 } from '../subtitles/overlayStyle';
-import { buildAssContent } from '../subtitles/assBuilder';
 import { SegmentHistory, validateSegment } from '../subtitles/segmentHistory';
 import {
     getActiveWordIndex,
@@ -28,7 +27,7 @@ import {
     smartRebreakSegments,
     type RebreakMode,
 } from '../subtitles/smartRebreak';
-import { buildSrt, buildVtt, formatDisplayTime, normalizeFontFamily } from '../subtitles/srtClient';
+import { formatDisplayTime, normalizeFontFamily } from '../subtitles/srtClient';
 import { mergeAdjacentSegments, parseSrt, replaceInSegments, splitSegment } from '../subtitles/srtParser';
 import {
     buildEffectiveSpeechSegments,
@@ -37,44 +36,36 @@ import {
     silenceRangeKey,
     type CueDragMode,
 } from '../subtitles/timelineEditing';
-import type {
-    AutoCutPreset,
-    BuiltInStyleTemplate,
-    CompactPanelTab,
-    EditorEndpoints,
-    ExportAspectRatio,
-    ExportQualityPreset,
-    LayoutPreset,
-    LeftPanelTab,
-    ProjectPayload,
-    RightPanelTab,
-    SafeZoneMode,
-    SavedStylePreset,
-    SegmentValidationIssue,
-    SilenceAnalysisResult,
-    SubtitleSegment,
-    SubtitleWord,
-    TimeRange,
-    TimelineMetrics,
-    ToastAction,
-    ToastItem,
-    ToastType,
-    TranscribeApiResponse,
+import {
+    isExportAspectRatio,
+    type AutoCutPreset,
+    type BuiltInStyleTemplate,
+    type CompactPanelTab,
+    type EditorEndpoints,
+    type ExportAspectRatio,
+    type LayoutPreset,
+    type LeftPanelTab,
+    type ProjectPayload,
+    type RightPanelTab,
+    type SafeZoneMode,
+    type SavedStylePreset,
+    type SegmentValidationIssue,
+    type SilenceAnalysisResult,
+    type SubtitleSegment,
+    type SubtitleWord,
+    type TimeRange,
+    type TimelineMetrics,
+    type ToastAction,
+    type ToastItem,
+    type ToastType,
+    type TranscribeApiResponse,
 } from '../types';
-import { resolveExportProfile } from '../workers/exportOptions';
 import { ffmpegService } from '../workers/ffmpegService';
+import { mergeClipperConfig } from '../workers/renderPipeline';
 import { WhisperWorkerClient } from '../workers/whisperClient';
-
-function triggerBlobDownload(blob: Blob, filename: string): void {
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 5000);
-}
+import { mergeAlpineSlices } from './slices/alpineSlices';
+import { createClipperShellSlice, type ClipperShellSliceFields } from './slices/clipperShellSlice';
+import { createExportSlice, type ExportSliceFields } from './slices/exportSlice';
 
 const AUTO_CUT_PRESETS: AutoCutPreset[] = [
     {
@@ -124,15 +115,6 @@ function readJsonElement<T>(elementId: string, fallback: T): T {
     }
 }
 
-function slugifyTitle(title: string): string {
-    return (
-        title
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, '-')
-            .replace(/^-+|-+$/g, '') || 'autocutsub-video'
-    );
-}
-
 function formatFileSize(bytes: number): string {
     if (!Number.isFinite(bytes) || bytes <= 0) {
         return '';
@@ -154,7 +136,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
     return target.isContentEditable;
 }
 
-export interface EditorState {
+export interface EditorState extends ClipperShellSliceFields, ExportSliceFields {
     project: ProjectPayload;
     presets: SavedStylePreset[];
     builtInPresets: BuiltInStyleTemplate[];
@@ -224,10 +206,6 @@ export interface EditorState {
     timeShiftSeconds: number;
     showRebreakPanel: boolean;
     showShortcutsModal: boolean;
-    showExportModal: boolean;
-    exportQuality: ExportQualityPreset;
-    exportAspectRatio: ExportAspectRatio;
-    exportNormalizeAudio: boolean;
     historyVersion: number;
 
     readonly activeVideoUrl: string | null;
@@ -252,11 +230,12 @@ export interface EditorState {
     readonly cueDragReadout: string;
     readonly isLeftAreaVisible: boolean;
     readonly isRightAreaVisible: boolean;
+    readonly showClipsTabContent: boolean;
     readonly showSegmentsTabContent: boolean;
     readonly showSubtitleTabContent: boolean;
     readonly showAutocutTabContent: boolean;
+    readonly showFrameTabContent: boolean;
     readonly showStyleTabContent: boolean;
-    readonly exportOutputLabel: string;
 
     init(): void;
     destroy(): void;
@@ -343,16 +322,8 @@ export interface EditorState {
     applyBuiltInPreset(template: BuiltInStyleTemplate): void;
     saveNewPreset(): Promise<void>;
     deletePreset(presetId: number): Promise<void>;
-    exportSrt(): Promise<void>;
-    exportVtt(): Promise<void>;
-    exportTxt(): Promise<void>;
-    exportAss(): Promise<void>;
-    downloadCutVideo(): void;
-    burnInMp4(): Promise<void>;
     toggleShortcutsModal(): void;
     closeShortcutsModal(): void;
-    openExportModal(): void;
-    closeExportModal(): void;
 }
 
 export function createEditorComponent(): EditorState {
@@ -395,15 +366,20 @@ export function createEditorComponent(): EditorState {
             highlightMode: 'none',
             highlightColor: '#FACC15',
         },
+        clipper_config: mergeClipperConfig(),
         status: 'draft',
         segments_count: 0,
         segments: [],
+        clips_count: 0,
+        clips: [],
         updated_at: null,
     });
 
     initialProject.style_preset.fontFamily = normalizeFontFamily(initialProject.style_preset.fontFamily);
     initialProject.style_preset.highlightMode = initialProject.style_preset.highlightMode ?? 'none';
     initialProject.style_preset.highlightColor = initialProject.style_preset.highlightColor || '#FACC15';
+    initialProject.clipper_config = mergeClipperConfig(initialProject.clipper_config);
+    initialProject.clips = Array.isArray(initialProject.clips) ? initialProject.clips : [];
     const initialPresets = readJsonElement<SavedStylePreset[]>('autocutsub-presets-data', []);
 
     const apiClient = new ProjectApiClient(endpoints);
@@ -437,7 +413,9 @@ export function createEditorComponent(): EditorState {
         }
     };
 
-    return {
+    type CoreEditorFields = Omit<EditorState, keyof ClipperShellSliceFields | keyof ExportSliceFields>;
+
+    const coreState: CoreEditorFields & ThisType<EditorState> = {
         project: initialProject,
         presets: initialPresets,
         builtInPresets: BUILT_IN_STYLE_PRESETS,
@@ -507,10 +485,6 @@ export function createEditorComponent(): EditorState {
         timeShiftSeconds: 0.25,
         showRebreakPanel: false,
         showShortcutsModal: false,
-        showExportModal: false,
-        exportQuality: 'standard',
-        exportAspectRatio: 'original',
-        exportNormalizeAudio: false,
         historyVersion: 0,
 
         get activeVideoUrl(): string | null {
@@ -669,7 +643,9 @@ export function createEditorComponent(): EditorState {
             const drawerVisible = this.layoutPreset === 'compact-side' || this.mobileDrawerOpen;
             return (
                 drawerVisible &&
-                (this.activeCompactTab === 'segments' || this.activeCompactTab === 'subtitle')
+                (this.activeCompactTab === 'clips' ||
+                    this.activeCompactTab === 'segments' ||
+                    this.activeCompactTab === 'subtitle')
             );
         },
 
@@ -679,8 +655,17 @@ export function createEditorComponent(): EditorState {
             }
             const drawerVisible = this.layoutPreset === 'compact-side' || this.mobileDrawerOpen;
             return (
-                drawerVisible && (this.activeCompactTab === 'autocut' || this.activeCompactTab === 'style')
+                drawerVisible &&
+                (this.activeCompactTab === 'autocut' ||
+                    this.activeCompactTab === 'frame' ||
+                    this.activeCompactTab === 'style')
             );
+        },
+
+        get showClipsTabContent(): boolean {
+            return this.layoutPreset === 'desktop'
+                ? this.activeLeftTab === 'clips'
+                : this.activeCompactTab === 'clips';
         },
 
         get showSegmentsTabContent(): boolean {
@@ -701,19 +686,16 @@ export function createEditorComponent(): EditorState {
                 : this.activeCompactTab === 'autocut';
         },
 
+        get showFrameTabContent(): boolean {
+            return this.layoutPreset === 'desktop'
+                ? this.activeRightTab === 'frame'
+                : this.activeCompactTab === 'frame';
+        },
+
         get showStyleTabContent(): boolean {
             return this.layoutPreset === 'desktop'
                 ? this.activeRightTab === 'style'
                 : this.activeCompactTab === 'style';
-        },
-
-        get exportOutputLabel(): string {
-            const profile = resolveExportProfile(this.videoWidth, this.videoHeight, {
-                quality: this.exportQuality,
-                aspectRatio: this.exportAspectRatio,
-                normalizeAudio: this.exportNormalizeAudio,
-            });
-            return `${profile.width}×${profile.height} • CRF ${profile.crf}`;
         },
 
         init(): void {
@@ -2273,6 +2255,7 @@ export function createEditorComponent(): EditorState {
                 cut_settings: this.project.cut_settings,
                 cut_segments: this.project.cut_segments,
                 style_preset: this.project.style_preset,
+                clipper_config: this.project.clipper_config,
                 status: this.project.status,
             };
 
@@ -2410,156 +2393,6 @@ export function createEditorComponent(): EditorState {
             }
         },
 
-        async exportSrt(): Promise<void> {
-            await this.syncSegmentsNow();
-
-            if (this.endpoints.exportSrtUrl) {
-                window.location.href = this.endpoints.exportSrtUrl;
-                return;
-            }
-
-            const srtContent = buildSrt(this.project.segments);
-            triggerBlobDownload(
-                new Blob([srtContent], { type: 'text/plain;charset=utf-8' }),
-                `${slugifyTitle(this.project.title)}.srt`
-            );
-        },
-
-        async exportVtt(): Promise<void> {
-            await this.syncSegmentsNow();
-
-            if (this.endpoints.exportVttUrl) {
-                window.location.href = this.endpoints.exportVttUrl;
-                return;
-            }
-
-            const vttContent = buildVtt(this.project.segments);
-            triggerBlobDownload(
-                new Blob([vttContent], { type: 'text/vtt;charset=utf-8' }),
-                `${slugifyTitle(this.project.title)}.vtt`
-            );
-        },
-
-        async exportTxt(): Promise<void> {
-            await this.syncSegmentsNow();
-
-            if (this.endpoints.exportTxtUrl) {
-                window.location.href = this.endpoints.exportTxtUrl;
-                return;
-            }
-
-            const lines = this.project.segments
-                .map((seg) => seg.text.replace(/\s+/g, ' ').trim())
-                .filter(Boolean);
-            const txtContent = lines.length > 0 ? `${lines.join('\n')}\n` : '';
-            triggerBlobDownload(
-                new Blob([txtContent], { type: 'text/plain;charset=utf-8' }),
-                `${slugifyTitle(this.project.title)}.txt`
-            );
-        },
-
-        async exportAss(): Promise<void> {
-            if (this.project.segments.every((s) => s.text.trim() === '')) {
-                this.pushToast('warning', 'Tambahkan minimal 1 segmen subtitle sebelum mengekspor .ASS.');
-                return;
-            }
-
-            await this.syncSegmentsNow();
-            const profile = resolveExportProfile(this.videoWidth, this.videoHeight, {
-                quality: this.exportQuality,
-                aspectRatio: this.exportAspectRatio,
-                normalizeAudio: this.exportNormalizeAudio,
-            });
-            const assContent = buildAssContent(
-                this.project.segments,
-                this.project.style_preset,
-                profile.width,
-                profile.height
-            );
-            triggerBlobDownload(
-                new Blob([assContent], { type: 'text/plain;charset=utf-8' }),
-                `${slugifyTitle(this.project.title)}${profile.filenameSuffix}.ass`
-            );
-            this.pushToast('success', 'Berkas subtitle .ASS siap diunduh.');
-        },
-
-        downloadCutVideo(): void {
-            if (!this.cutBlob) {
-                this.pushToast(
-                    'warning',
-                    'Jalankan Auto Cut terlebih dahulu untuk mengunduh video hasil potongan.'
-                );
-                return;
-            }
-
-            triggerBlobDownload(this.cutBlob, `${slugifyTitle(this.project.title)}-autocut.mp4`);
-            this.pushToast('success', 'Video hasil Auto Cut mulai diunduh.');
-        },
-
-        async burnInMp4(): Promise<void> {
-            const targetBlob = this.cutBlob ?? this.originalFile;
-            if (!targetBlob) {
-                this.pushToast(
-                    'error',
-                    'Muat berkas video lokal terlebih dahulu untuk mengekspor burn-in MP4.'
-                );
-                return;
-            }
-
-            if (this.project.segments.every((s) => s.text.trim() === '')) {
-                this.pushToast('error', 'Tambahkan minimal 1 segmen subtitle sebelum burn-in MP4.');
-                return;
-            }
-
-            await this.syncSegmentsNow();
-            this.isBurning = true;
-            this.burnStatus = 'Menyiapkan engine FFmpeg.wasm...';
-            this.burnProgress = 5;
-
-            const exportOptions = {
-                quality: this.exportQuality,
-                aspectRatio: this.exportAspectRatio,
-                normalizeAudio: this.exportNormalizeAudio,
-            };
-            const profile = resolveExportProfile(this.videoWidth, this.videoHeight, exportOptions);
-
-            try {
-                const outputBlob = await ffmpegService.burnSubtitles(
-                    targetBlob,
-                    this.project.segments,
-                    this.project.style_preset,
-                    { width: this.videoWidth, height: this.videoHeight },
-                    (pct) => {
-                        this.burnProgress = pct;
-                    },
-                    (status) => {
-                        this.burnStatus = status;
-                    },
-                    exportOptions
-                );
-
-                triggerBlobDownload(
-                    outputBlob,
-                    `${slugifyTitle(this.project.title)}${profile.filenameSuffix}-subtitled.mp4`
-                );
-
-                this.project.status = 'exported';
-                await this.saveProjectNow({
-                    style_preset: this.project.style_preset,
-                    status: 'exported',
-                });
-
-                this.pushToast('success', 'Ekspor MP4 burn-in subtitle selesai dan mulai diunduh.');
-            } catch (err) {
-                this.pushToast(
-                    'error',
-                    err instanceof Error ? err.message : 'Gagal mengekspor video burn-in MP4.'
-                );
-            } finally {
-                this.isBurning = false;
-            }
-        },
-
         toggleShortcutsModal(): void {
             this.showShortcutsModal = !this.showShortcutsModal;
         },
@@ -2567,13 +2400,14 @@ export function createEditorComponent(): EditorState {
         closeShortcutsModal(): void {
             this.showShortcutsModal = false;
         },
-
-        openExportModal(): void {
-            this.showExportModal = true;
-        },
-
-        closeExportModal(): void {
-            this.showExportModal = false;
-        },
     };
+
+    const reframeMode = initialProject.clipper_config?.reframe?.mode ?? 'original';
+    const initialAspectRatio: ExportAspectRatio = isExportAspectRatio(reframeMode) ? reframeMode : 'original';
+
+    return mergeAlpineSlices<EditorState>(
+        coreState,
+        createClipperShellSlice(),
+        createExportSlice(initialAspectRatio)
+    );
 }

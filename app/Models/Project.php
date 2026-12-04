@@ -36,6 +36,48 @@ class Project extends Model
         'highlightColor' => '#FACC15',
     ];
 
+    public const DEFAULT_CLIPPER_CONFIG = [
+        'speed' => 1.0,
+        'reframe' => [
+            'mode' => 'original',
+            'cropX' => 0.5,
+            'cropY' => 0.5,
+            'zoom' => 1.0,
+            'splitRatio' => 0.5,
+            'topCamera' => [
+                'cropX' => 0.25,
+                'cropY' => 0.5,
+                'zoom' => 1.0,
+            ],
+            'bottomCamera' => [
+                'cropX' => 0.75,
+                'cropY' => 0.5,
+                'zoom' => 1.0,
+            ],
+            'keyframes' => [],
+        ],
+        'branding' => [
+            'hookEnabled' => false,
+            'hookText' => '',
+            'hookStyle' => 'bold-pill',
+            'hookDurationSeconds' => 4,
+            'watermarkText' => '',
+            'watermarkPosition' => 'top-right',
+            'watermarkOpacity' => 0.8,
+            'progressBarEnabled' => false,
+            'progressBarColor' => '#6366F1',
+            'progressBarPosition' => 'bottom',
+            'punchInEnabled' => false,
+            'punchInIntervalSeconds' => 5,
+            'punchInScale' => 1.1,
+        ],
+        'audioMix' => [
+            'bgmVolume' => 0.2,
+            'bgmDucking' => true,
+            'bgmFadeSeconds' => 1.0,
+        ],
+    ];
+
     protected $fillable = [
         'user_id',
         'title',
@@ -49,6 +91,7 @@ class Project extends Model
         'cut_settings',
         'cut_segments',
         'style_preset',
+        'clipper_config',
         'status',
     ];
 
@@ -65,6 +108,7 @@ class Project extends Model
             'cut_settings' => 'array',
             'cut_segments' => 'array',
             'style_preset' => 'array',
+            'clipper_config' => 'array',
         ];
     }
 
@@ -89,6 +133,16 @@ class Project extends Model
     }
 
     /**
+     * Ordered multi-clip queue entries belonging to this project.
+     *
+     * @return HasMany<ProjectClip, $this>
+     */
+    public function clips(): HasMany
+    {
+        return $this->hasMany(ProjectClip::class)->orderBy('sequence');
+    }
+
+    /**
      * Merge saved cut settings with defaults.
      *
      * @return array<string, mixed>
@@ -109,6 +163,70 @@ class Project extends Model
     }
 
     /**
+     * Merge saved clipper configuration with structured defaults.
+     *
+     * @return array<string, mixed>
+     */
+    public function resolvedClipperConfig(): array
+    {
+        return $this->mergeClipperConfigArrays(self::DEFAULT_CLIPPER_CONFIG, $this->clipper_config ?? []);
+    }
+
+    /**
+     * Deep-merge an incoming clipper_config patch with the currently resolved configuration.
+     *
+     * @param  array<string, mixed>  $patch
+     * @return array<string, mixed>
+     */
+    public function mergeClipperConfig(array $patch): array
+    {
+        return $this->mergeClipperConfigArrays($this->resolvedClipperConfig(), $patch);
+    }
+
+    /**
+     * Merge two nested clipper configuration arrays safely.
+     *
+     * @param  array<string, mixed>  $base
+     * @param  array<string, mixed>  $patch
+     * @return array<string, mixed>
+     */
+    private function mergeClipperConfigArrays(array $base, array $patch): array
+    {
+        $resolved = $base;
+
+        if (array_key_exists('speed', $patch) && is_numeric($patch['speed'])) {
+            $resolved['speed'] = round(max(0.5, min(2.0, (float) $patch['speed'])), 2);
+        }
+
+        if (isset($patch['reframe']) && is_array($patch['reframe'])) {
+            $reframe = array_merge($base['reframe'] ?? [], $patch['reframe']);
+            if (isset($patch['reframe']['topCamera']) && is_array($patch['reframe']['topCamera'])) {
+                $reframe['topCamera'] = array_merge(
+                    $base['reframe']['topCamera'] ?? [],
+                    $patch['reframe']['topCamera']
+                );
+            }
+            if (isset($patch['reframe']['bottomCamera']) && is_array($patch['reframe']['bottomCamera'])) {
+                $reframe['bottomCamera'] = array_merge(
+                    $base['reframe']['bottomCamera'] ?? [],
+                    $patch['reframe']['bottomCamera']
+                );
+            }
+            $resolved['reframe'] = $reframe;
+        }
+
+        if (isset($patch['branding']) && is_array($patch['branding'])) {
+            $resolved['branding'] = array_merge($base['branding'] ?? [], $patch['branding']);
+        }
+
+        if (isset($patch['audioMix']) && is_array($patch['audioMix'])) {
+            $resolved['audioMix'] = array_merge($base['audioMix'] ?? [], $patch['audioMix']);
+        }
+
+        return $resolved;
+    }
+
+    /**
      * Build normalized project payload for the editor and JSON API responses.
      *
      * @return array<string, mixed>
@@ -126,6 +244,10 @@ class Project extends Model
             ])->values()->all()
             : [];
 
+        $clips = $this->relationLoaded('clips')
+            ? $this->clips->map(static fn (ProjectClip $clip): array => $clip->toEditorArray())->values()->all()
+            : [];
+
         return [
             'id' => $this->id,
             'title' => $this->title,
@@ -139,9 +261,12 @@ class Project extends Model
             'cut_settings' => $this->resolvedCutSettings(),
             'cut_segments' => $this->cut_segments ?? [],
             'style_preset' => $this->resolvedStylePreset(),
+            'clipper_config' => $this->resolvedClipperConfig(),
             'status' => $this->status,
             'segments_count' => $this->segments_count ?? count($segments),
             'segments' => $segments,
+            'clips_count' => $this->clips_count ?? count($clips),
+            'clips' => $clips,
             'updated_at' => $this->updated_at?->toIso8601String(),
         ];
     }

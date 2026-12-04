@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Project;
+use App\Models\ProjectClip;
 use App\Models\SubtitleSegment;
 use App\Models\SubtitleStylePreset;
 use App\Models\User;
@@ -349,5 +350,46 @@ class ProjectManagementTest extends TestCase
         $this->actingAs($otherUser)->get(route('projects.export.srt', $project))->assertForbidden();
         $this->actingAs($otherUser)->get(route('projects.export.vtt', $project))->assertForbidden();
         $this->actingAs($otherUser)->get(route('projects.export.txt', $project))->assertForbidden();
+    }
+
+    public function test_project_persists_clipper_config_and_exposes_project_clips_with_cascade_delete(): void
+    {
+        $owner = User::factory()->create();
+        $project = Project::factory()->for($owner)->create();
+
+        $this->actingAs($owner)
+            ->patchJson(route('api.projects.update', $project), [
+                'clipper_config' => [
+                    'speed' => 1.15,
+                    'reframe' => [
+                        'mode' => '9:16-blur',
+                    ],
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.clipper_config.speed', 1.15)
+            ->assertJsonPath('data.clipper_config.reframe.mode', '9:16-blur')
+            ->assertJsonPath('data.clipper_config.branding.progressBarColor', '#6366F1')
+            ->assertJsonPath('data.clipper_config.audioMix.bgmDucking', true);
+
+        $clip = ProjectClip::factory()->for($project)->create([
+            'sequence' => 1,
+            'title' => 'Opening Hook',
+            'viral_score' => 92,
+        ]);
+
+        $this->actingAs($owner)
+            ->getJson(route('api.projects.show', $project))
+            ->assertOk()
+            ->assertJsonPath('data.clips_count', 1)
+            ->assertJsonPath('data.clips.0.id', $clip->id)
+            ->assertJsonPath('data.clips.0.title', 'Opening Hook')
+            ->assertJsonPath('data.clips.0.viral_score', 92);
+
+        $this->actingAs($owner)
+            ->delete(route('projects.destroy', $project))
+            ->assertRedirect(route('dashboard'));
+
+        $this->assertDatabaseMissing('project_clips', ['id' => $clip->id]);
     }
 }
