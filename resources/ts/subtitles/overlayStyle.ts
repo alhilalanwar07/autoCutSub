@@ -44,6 +44,51 @@ export function computeOverlayStyle(
     };
 }
 
+export function getContrastingTextColor(hex: string): '#0F172A' | '#FFFFFF' {
+    const cleaned = hex.trim();
+    const match = /^#([0-9a-fA-F]{6})$/.exec(cleaned);
+    if (!match) {
+        return '#0F172A';
+    }
+    const intVal = parseInt(match[1], 16);
+    const r = (intVal >> 16) & 255;
+    const g = (intVal >> 8) & 255;
+    const b = intVal & 255;
+    const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
+    return luminance >= 155 ? '#0F172A' : '#FFFFFF';
+}
+
+export function computeActiveWordStyle(style: StylePreset, isActive: boolean): Record<string, string> {
+    if (!isActive || !style.highlightMode || style.highlightMode === 'none') {
+        return {
+            display: 'inline-block',
+            transition: 'color 80ms ease, background-color 80ms ease, transform 80ms ease',
+        };
+    }
+
+    const highlightHex = style.highlightColor || '#FACC15';
+
+    if (style.highlightMode === 'word-box') {
+        return {
+            display: 'inline-block',
+            backgroundColor: highlightHex,
+            color: getContrastingTextColor(highlightHex),
+            borderRadius: '0.2em',
+            padding: '0.02em 0.18em',
+            textShadow: 'none',
+            transform: 'scale(1.04)',
+            transition: 'color 80ms ease, background-color 80ms ease, transform 80ms ease',
+        };
+    }
+
+    return {
+        display: 'inline-block',
+        color: highlightHex,
+        transform: 'scale(1.07)',
+        transition: 'color 80ms ease, background-color 80ms ease, transform 80ms ease',
+    };
+}
+
 export function getOverlayPositionClass(position: SubtitlePosition): string {
     if (position === 'top') {
         return 'items-start';
@@ -71,6 +116,8 @@ export const BUILT_IN_STYLE_PRESETS: BuiltInStyleTemplate[] = [
             marginV: 48,
             bold: true,
             uppercase: false,
+            highlightMode: 'none',
+            highlightColor: '#FACC15',
         },
     },
     {
@@ -89,6 +136,48 @@ export const BUILT_IN_STYLE_PRESETS: BuiltInStyleTemplate[] = [
             marginV: 40,
             bold: true,
             uppercase: true,
+            highlightMode: 'none',
+            highlightColor: '#FACC15',
+        },
+    },
+    {
+        id: 'shorts-karaoke-yellow',
+        name: 'Viral Karaoke Kuning',
+        description: 'Kata aktif menyala kuning terang ala video Shorts/TikTok viral.',
+        settings: {
+            fontFamily: 'Poppins',
+            fontSize: 38,
+            primaryColor: '#FFFFFF',
+            outlineColor: '#000000',
+            outlineWidth: 5,
+            backgroundColor: '#000000',
+            backgroundOpacity: 0,
+            position: 'middle',
+            marginV: 44,
+            bold: true,
+            uppercase: true,
+            highlightMode: 'word-color',
+            highlightColor: '#FACC15',
+        },
+    },
+    {
+        id: 'reels-pop-pill',
+        name: 'Reels Pop Pill',
+        description: 'Blok kapsul warna menyorot setiap kata aktif di area aman bawah Reels.',
+        settings: {
+            fontFamily: 'Poppins',
+            fontSize: 34,
+            primaryColor: '#FFFFFF',
+            outlineColor: '#000000',
+            outlineWidth: 3,
+            backgroundColor: '#000000',
+            backgroundOpacity: 0,
+            position: 'bottom',
+            marginV: 64,
+            bold: true,
+            uppercase: true,
+            highlightMode: 'word-box',
+            highlightColor: '#6366F1',
         },
     },
     {
@@ -107,6 +196,8 @@ export const BUILT_IN_STYLE_PRESETS: BuiltInStyleTemplate[] = [
             marginV: 42,
             bold: false,
             uppercase: false,
+            highlightMode: 'none',
+            highlightColor: '#FACC15',
         },
     },
 ];

@@ -145,10 +145,29 @@
                 :class="overlayContainerPositionClass"
             >
                 <span
+                    x-show="!isKaraokeHighlightActive"
                     x-text="activeSubtitleText"
                     :style="subtitleOverlayStyle"
                     class="max-w-[92%] whitespace-pre-line rounded px-2.5 py-1 text-center leading-snug"
                 ></span>
+
+                <div
+                    x-show="isKaraokeHighlightActive && activeSubtitleLines.length > 0"
+                    x-cloak
+                    :style="subtitleOverlayStyle"
+                    class="flex max-w-[92%] flex-col items-center gap-0.5 rounded px-2.5 py-1 text-center leading-snug"
+                >
+                    <template x-for="(line, lIdx) in activeSubtitleLines" :key="'kl-' + lIdx">
+                        <div class="flex flex-wrap justify-center gap-x-[0.28em]">
+                            <template x-for="word in line" :key="word.key">
+                                <span
+                                    :style="wordOverlayStyle(word.isActive)"
+                                    x-text="word.text"
+                                ></span>
+                            </template>
+                        </div>
+                    </template>
+                </div>
             </div>
 
             <!-- Safe Zone Guides (9:16 Reels/Shorts/TikTok & 16:9 TV/Title Safe) -->

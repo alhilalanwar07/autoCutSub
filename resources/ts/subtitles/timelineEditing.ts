@@ -1,4 +1,5 @@
 import type { SilenceAnalysisResult, SubtitleSegment, TimeRange } from '../types';
+import { remapSegmentWords } from './smartRebreak';
 
 export type CueDragMode = 'move' | 'resize-start' | 'resize-end';
 
@@ -189,10 +190,14 @@ export function shiftSegmentsTime(
             }
         }
 
+        const finalStart = roundTime(nextStart);
+        const finalEnd = roundTime(Math.max(finalStart + minSegDur, nextEnd));
+
         return {
             ...seg,
-            start_seconds: roundTime(nextStart),
-            end_seconds: roundTime(Math.max(nextStart + minSegDur, nextEnd)),
+            start_seconds: finalStart,
+            end_seconds: finalEnd,
+            words: remapSegmentWords(seg.words, seg.start_seconds, seg.end_seconds, finalStart, finalEnd),
         };
     });
 }

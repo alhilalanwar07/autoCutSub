@@ -76,4 +76,68 @@ describe('assBuilder', () => {
         expect(textFiles).toEqual([]);
         expect(filterScript).toBe('[0:v]null[outv]');
     });
+
+    it('menghasilkan event Dialogue per kata dengan tag highlight ASS pada mode word-color', () => {
+        const ass = buildAssContent(
+            [
+                {
+                    sequence: 1,
+                    start_seconds: 0,
+                    end_seconds: 2.0,
+                    text: 'Halo\ndunia kita',
+                    words: [
+                        { word: 'Halo', start: 0.0, end: 0.6 },
+                        { word: 'dunia', start: 0.7, end: 1.3 },
+                        { word: 'kita', start: 1.4, end: 2.0 },
+                    ],
+                },
+            ],
+            {
+                ...baseStyle,
+                uppercase: true,
+                highlightMode: 'word-color',
+                highlightColor: '#FACC15',
+            },
+            1080,
+            1920
+        );
+
+        expect(ass).toContain(
+            'Dialogue: 0,0:00:00.00,0:00:00.70,Default,,0,0,0,,{\\c&H0015CCFA\\fscx108\\fscy108}HALO{\\r}\\NDUNIA KITA'
+        );
+        expect(ass).toContain(
+            'Dialogue: 0,0:00:00.70,0:00:01.40,Default,,0,0,0,,HALO\\N{\\c&H0015CCFA\\fscx108\\fscy108}DUNIA{\\r} KITA'
+        );
+        expect(ass).toContain(
+            'Dialogue: 0,0:00:01.40,0:00:02.00,Default,,0,0,0,,HALO\\NDUNIA {\\c&H0015CCFA\\fscx108\\fscy108}KITA{\\r}'
+        );
+    });
+
+    it('menghasilkan kapsul kontras ASS pada mode word-box', () => {
+        const ass = buildAssContent(
+            [
+                {
+                    sequence: 1,
+                    start_seconds: 1.0,
+                    end_seconds: 2.0,
+                    text: 'Teks Pop',
+                    words: [
+                        { word: 'Teks', start: 1.0, end: 1.5 },
+                        { word: 'Pop', start: 1.5, end: 2.0 },
+                    ],
+                },
+            ],
+            {
+                ...baseStyle,
+                highlightMode: 'word-box',
+                highlightColor: '#FACC15',
+            },
+            1080,
+            1920
+        );
+
+        expect(ass).toContain(
+            'Dialogue: 0,0:00:01.00,0:00:01.50,Default,,0,0,0,,{\\c&H002A170F\\3c&H0015CCFA\\4c&H0015CCFA\\bord6\\fscx106\\fscy106}Teks{\\r} Pop'
+        );
+    });
 });

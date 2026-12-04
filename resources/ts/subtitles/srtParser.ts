@@ -126,6 +126,7 @@ export function replaceInSegments(
         return {
             ...seg,
             text: seg.text.replace(matcher, () => replace),
+            words: undefined,
         };
     });
 
@@ -165,6 +166,7 @@ export function splitSegment(segments: SubtitleSegment[], index: number): Subtit
         start_seconds: start,
         end_seconds: mid,
         text: firstText,
+        words: undefined,
     };
     const secondPart: SubtitleSegment = {
         sequence: index + 2,
@@ -186,6 +188,13 @@ export function mergeAdjacentSegments(segments: SubtitleSegment[], index: number
     const second = segments[index + 1];
     const mergedText = [first.text.trim(), second.text.trim()].filter(Boolean).join(' ');
 
+    const firstWords = Array.isArray(first.words) ? first.words : [];
+    const secondWords = Array.isArray(second.words) ? second.words : [];
+    const mergedWords =
+        firstWords.length > 0 && secondWords.length > 0
+            ? [...firstWords.map((w) => ({ ...w })), ...secondWords.map((w) => ({ ...w }))]
+            : undefined;
+
     const merged: SubtitleSegment = {
         ...first,
         start_seconds: roundTime(
@@ -193,6 +202,7 @@ export function mergeAdjacentSegments(segments: SubtitleSegment[], index: number
         ),
         end_seconds: roundTime(Math.max(Number(first.end_seconds) || 0, Number(second.end_seconds) || 0)),
         text: mergedText,
+        words: mergedWords,
     };
 
     const nextList = segments.map((seg) => ({ ...seg }));

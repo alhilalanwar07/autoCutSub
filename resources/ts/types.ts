@@ -3,6 +3,13 @@ export type LocalWhisperModel = 'whisper-small' | 'whisper-base';
 export type TranscriptionSource = 'none' | 'groq' | 'local_small' | 'local_base' | 'manual';
 export type ProjectStatus = 'draft' | 'cut_ready' | 'subtitled' | 'exported';
 export type SubtitlePosition = 'bottom' | 'middle' | 'top';
+export type SubtitleHighlightMode = 'none' | 'word-color' | 'word-box';
+
+export interface SubtitleWord {
+    word: string;
+    start: number;
+    end: number;
+}
 
 export interface CutSettings {
     enabled: boolean;
@@ -28,6 +35,8 @@ export interface StylePreset {
     marginV: number;
     bold: boolean;
     uppercase: boolean;
+    highlightMode?: SubtitleHighlightMode;
+    highlightColor?: string;
 }
 
 export interface SubtitleSegment {
@@ -36,6 +45,7 @@ export interface SubtitleSegment {
     start_seconds: number;
     end_seconds: number;
     text: string;
+    words?: SubtitleWord[];
 }
 
 export interface ProjectPayload {
@@ -87,6 +97,7 @@ export interface TranscribeSegmentDto {
     start: number;
     end: number;
     text: string;
+    words?: SubtitleWord[];
 }
 
 export interface TranscribeApiResponse {

@@ -3,6 +3,7 @@ import type {
     ProjectPayload,
     SavedStylePreset,
     StylePreset,
+    SubtitleWord,
     TranscribeApiResponse,
     TranscriptionSource,
 } from '../types';
@@ -28,6 +29,7 @@ export interface SyncSegmentItem {
     start_seconds: number;
     end_seconds: number;
     text: string;
+    words?: SubtitleWord[];
 }
 
 export class ProjectApiClient {

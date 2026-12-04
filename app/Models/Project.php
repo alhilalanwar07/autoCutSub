@@ -32,6 +32,8 @@ class Project extends Model
         'marginV' => 48,
         'bold' => true,
         'uppercase' => false,
+        'highlightMode' => 'none',
+        'highlightColor' => '#FACC15',
     ];
 
     protected $fillable = [
@@ -120,6 +122,7 @@ class Project extends Model
                 'start_seconds' => $segment->start_seconds,
                 'end_seconds' => $segment->end_seconds,
                 'text' => $segment->text,
+                'words' => is_array($segment->words) ? $segment->words : [],
             ])->values()->all()
             : [];
 

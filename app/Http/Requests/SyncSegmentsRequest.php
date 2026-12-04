@@ -21,6 +21,10 @@ class SyncSegmentsRequest extends FormRequest
             'segments.*.start_seconds' => ['required', 'numeric', 'min:0'],
             'segments.*.end_seconds' => ['required', 'numeric', 'gte:segments.*.start_seconds'],
             'segments.*.text' => ['required', 'string', 'max:2000'],
+            'segments.*.words' => ['sometimes', 'nullable', 'array', 'max:500'],
+            'segments.*.words.*.word' => ['required_with:segments.*.words', 'string', 'max:120'],
+            'segments.*.words.*.start' => ['required_with:segments.*.words', 'numeric', 'min:0'],
+            'segments.*.words.*.end' => ['required_with:segments.*.words', 'numeric', 'gte:segments.*.words.*.start'],
             'transcription_source' => ['sometimes', 'in:none,groq,local_small,local_base,manual'],
             'language' => ['sometimes', 'string', 'max:16'],
         ];

@@ -117,6 +117,51 @@ class ProjectManagementTest extends TestCase
         $this->assertDatabaseHas('projects', ['id' => $otherProject->id]);
     }
 
+    public function test_user_can_sync_word_timings_and_update_karaoke_style_preset(): void
+    {
+        $owner = User::factory()->create();
+        $project = Project::factory()->for($owner)->create();
+
+        $this->actingAs($owner)
+            ->patchJson(route('api.projects.update', $project), [
+                'style_preset' => [
+                    'highlightMode' => 'word-box',
+                    'highlightColor' => '#34D399',
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.style_preset.highlightMode', 'word-box')
+            ->assertJsonPath('data.style_preset.highlightColor', '#34D399');
+
+        $wordsPayload = [
+            ['word' => 'Halo', 'start' => 0.5, 'end' => 0.9],
+            ['word' => 'dunia', 'start' => 1.0, 'end' => 1.6],
+        ];
+
+        $this->actingAs($owner)
+            ->putJson(route('api.projects.segments.sync', $project), [
+                'transcription_source' => 'groq',
+                'language' => 'id',
+                'segments' => [
+                    [
+                        'start_seconds' => 0.5,
+                        'end_seconds' => 1.6,
+                        'text' => 'Halo dunia',
+                        'words' => $wordsPayload,
+                    ],
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.segments.0.words.0.word', 'Halo')
+            ->assertJsonPath('data.segments.0.words.1.end', 1.6);
+
+        $this->actingAs($owner)
+            ->getJson(route('api.projects.show', $project))
+            ->assertOk()
+            ->assertJsonPath('data.style_preset.highlightMode', 'word-box')
+            ->assertJsonCount(2, 'data.segments.0.words');
+    }
+
     public function test_other_user_receives_403_for_projects_they_do_not_own(): void
     {
         $owner = User::factory()->create();

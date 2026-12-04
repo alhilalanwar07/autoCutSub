@@ -121,12 +121,33 @@ class ProjectApiController extends Controller
                 $start = max(0.0, round((float) $item['start_seconds'], 3));
                 $end = max($start, round((float) $item['end_seconds'], 3));
 
+                $mappedWords = [];
+                if (is_array($item['words'] ?? null)) {
+                    foreach ($item['words'] as $wordItem) {
+                        if (! is_array($wordItem)) {
+                            continue;
+                        }
+                        $wordText = trim((string) ($wordItem['word'] ?? ''));
+                        if ($wordText === '') {
+                            continue;
+                        }
+                        $wordStart = max(0.0, round((float) ($wordItem['start'] ?? $start), 3));
+                        $wordEnd = max($wordStart, round((float) ($wordItem['end'] ?? $wordStart), 3));
+                        $mappedWords[] = [
+                            'word' => $wordText,
+                            'start' => $wordStart,
+                            'end' => $wordEnd,
+                        ];
+                    }
+                }
+
                 $records[] = [
                     'project_id' => $project->id,
                     'sequence' => $sequence,
                     'start_seconds' => $start,
                     'end_seconds' => $end,
                     'text' => $text,
+                    'words' => $mappedWords !== [] ? json_encode($mappedWords, JSON_UNESCAPED_UNICODE) : null,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ];

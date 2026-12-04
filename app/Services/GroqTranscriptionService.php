@@ -46,7 +46,6 @@ class GroqTranscriptionService
         $payload = [
             'model' => $model,
             'response_format' => 'verbose_json',
-            'timestamp_granularities[]' => 'segment',
         ];
 
         $normalizedLanguage = $language !== null ? trim($language) : null;
@@ -64,6 +63,8 @@ class GroqTranscriptionService
                     ->timeout($timeout)
                     ->acceptJson()
                     ->attach('file', $fileContents, $fileName)
+                    ->attach('timestamp_granularities[]', 'segment')
+                    ->attach('timestamp_granularities[]', 'word')
                     ->post($endpoint, $payload);
             } catch (ConnectionException) {
                 return $this->fallbackResponse(
@@ -175,8 +176,8 @@ class GroqTranscriptionService
     private function normalizeSuccessResponse(array $json, string $model, ?string $requestedLanguage): array
     {
         $rawSegments = is_array($json['segments'] ?? null) ? $json['segments'] : [];
-        $normalizedSegments = [];
-        $sequence = 1;
+        $topLevelWords = $this->normalizeWords($json['words'] ?? []);
+        $parsedSegments = [];
 
         foreach ($rawSegments as $segment) {
             if (! is_array($segment)) {
@@ -191,13 +192,75 @@ class GroqTranscriptionService
             $start = max(0.0, round((float) ($segment['start'] ?? 0.0), 3));
             $end = max($start + 0.1, round((float) ($segment['end'] ?? ($start + 0.5)), 3));
 
-            $normalizedSegments[] = [
-                'sequence' => $sequence,
+            $parsedSegments[] = [
                 'start' => $start,
                 'end' => $end,
                 'text' => $text,
+                'raw_words' => $segment['words'] ?? null,
             ];
-            $sequence++;
+        }
+
+        $normalizedSegments = [];
+        $wordCursor = 0;
+        $totalTopWords = count($topLevelWords);
+        $totalParsed = count($parsedSegments);
+
+        foreach ($parsedSegments as $idx => $segment) {
+            $start = $segment['start'];
+            $end = $segment['end'];
+            $nextStart = ($idx + 1 < $totalParsed) ? $parsedSegments[$idx + 1]['start'] : null;
+
+            $inlineWords = $this->normalizeWords($segment['raw_words']);
+            $segmentWords = [];
+
+            if ($inlineWords !== []) {
+                foreach ($inlineWords as $w) {
+                    $wStart = max($start, min($end - 0.02, $w['start']));
+                    $wEnd = max($wStart + 0.02, min($end, $w['end']));
+                    $segmentWords[] = [
+                        'word' => $w['word'],
+                        'start' => round($wStart, 3),
+                        'end' => round($wEnd, 3),
+                    ];
+                }
+            } elseif ($topLevelWords !== []) {
+                while ($wordCursor < $totalTopWords && $idx > 0 && $topLevelWords[$wordCursor]['end'] < ($start - 0.08)) {
+                    $wordCursor++;
+                }
+
+                $maxMid = $nextStart !== null
+                    ? min($end + 0.05, ($end + $nextStart) / 2)
+                    : ($end + 0.08);
+
+                while ($wordCursor < $totalTopWords) {
+                    $w = $topLevelWords[$wordCursor];
+                    $mid = ($w['start'] + $w['end']) / 2;
+
+                    if ($mid > $maxMid) {
+                        break;
+                    }
+
+                    if ($idx === 0 || $mid >= ($start - 0.08)) {
+                        $wStart = max($start, min($end - 0.02, $w['start']));
+                        $wEnd = max($wStart + 0.02, min($end, $w['end']));
+                        $segmentWords[] = [
+                            'word' => $w['word'],
+                            'start' => round($wStart, 3),
+                            'end' => round($wEnd, 3),
+                        ];
+                    }
+
+                    $wordCursor++;
+                }
+            }
+
+            $normalizedSegments[] = [
+                'sequence' => $idx + 1,
+                'start' => $start,
+                'end' => $end,
+                'text' => $segment['text'],
+                'words' => $segmentWords,
+            ];
         }
 
         $fullText = trim((string) ($json['text'] ?? ''));
@@ -210,6 +273,7 @@ class GroqTranscriptionService
                 'start' => 0.0,
                 'end' => max(0.5, round($duration, 3)),
                 'text' => $fullText,
+                'words' => $topLevelWords,
             ];
         }
 
@@ -226,6 +290,44 @@ class GroqTranscriptionService
             'text' => $fullText,
             'segments' => $normalizedSegments,
         ];
+    }
+
+    /**
+     * Normalize raw word timestamp entries from Groq verbose_json output.
+     *
+     * @return list<array{word: string, start: float, end: float}>
+     */
+    private function normalizeWords(mixed $rawWords): array
+    {
+        if (! is_array($rawWords)) {
+            return [];
+        }
+
+        $words = [];
+
+        foreach ($rawWords as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $wordText = trim((string) ($item['word'] ?? ''));
+            if ($wordText === '') {
+                continue;
+            }
+
+            $start = max(0.0, round((float) ($item['start'] ?? 0.0), 3));
+            $end = max($start + 0.02, round((float) ($item['end'] ?? ($start + 0.1)), 3));
+
+            $words[] = [
+                'word' => $wordText,
+                'start' => $start,
+                'end' => $end,
+            ];
+        }
+
+        usort($words, static fn (array $a, array $b): int => $a['start'] <=> $b['start']);
+
+        return $words;
     }
 
     /**

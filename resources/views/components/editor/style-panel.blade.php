@@ -250,6 +250,81 @@
         </div>
     </div>
 
+    <!-- Mode Karaoke / Highlight Kata Aktif -->
+    <div class="space-y-2.5 rounded-xl border border-indigo-500/25 bg-slate-950/75 p-3 text-xs">
+        <div>
+            <label for="style-highlight-mode" class="block text-[11px] font-semibold uppercase tracking-wide text-indigo-300">
+                Karaoke Kata Aktif
+            </label>
+            <span class="block text-[11px] text-slate-400">
+                Sorot kata per ketukan saat preview &amp; render MP4.
+            </span>
+        </div>
+
+        <select
+            id="style-highlight-mode"
+            name="highlight_mode"
+            x-model="project.style_preset.highlightMode"
+            @change="scheduleSaveProject()"
+            class="block min-h-[36px] w-full rounded-lg border-slate-700 bg-slate-900 text-xs text-slate-100 focus:border-indigo-500 focus:ring-indigo-500"
+        >
+            <option value="none">Mati (Subtitle Biasa)</option>
+            <option value="word-color">Sorot Warna Kata (Viral Shorts)</option>
+            <option value="word-box">Kapsul / Blok Kata (Reels Pop)</option>
+        </select>
+
+        <div
+            x-show="(project.style_preset.highlightMode || 'none') !== 'none'"
+            x-cloak
+            class="flex flex-wrap items-center justify-between gap-2 pt-0.5"
+        >
+            <div class="flex items-center gap-2">
+                <label for="style-highlight-color" class="text-[11px] font-semibold text-slate-300">
+                    Warna Sorot
+                </label>
+                <input
+                    id="style-highlight-color"
+                    name="highlight_color"
+                    type="color"
+                    x-model="project.style_preset.highlightColor"
+                    @input="scheduleSaveProject()"
+                    class="h-7 w-9 rounded border-slate-700 bg-slate-900"
+                >
+            </div>
+
+            <div class="flex items-center gap-1.5" role="group" aria-label="Pilihan cepat warna sorot karaoke">
+                <button
+                    type="button"
+                    @click="setHighlightColor('#FACC15')"
+                    aria-label="Pilih warna sorot kuning"
+                    title="Kuning Viral (#FACC15)"
+                    class="h-6 w-6 rounded-full border border-white/25 bg-[#FACC15] transition hover:scale-110"
+                ></button>
+                <button
+                    type="button"
+                    @click="setHighlightColor('#34D399')"
+                    aria-label="Pilih warna sorot emerald"
+                    title="Hijau Emerald (#34D399)"
+                    class="h-6 w-6 rounded-full border border-white/25 bg-[#34D399] transition hover:scale-110"
+                ></button>
+                <button
+                    type="button"
+                    @click="setHighlightColor('#6366F1')"
+                    aria-label="Pilih warna sorot indigo"
+                    title="Indigo Pop (#6366F1)"
+                    class="h-6 w-6 rounded-full border border-white/25 bg-[#6366F1] transition hover:scale-110"
+                ></button>
+                <button
+                    type="button"
+                    @click="setHighlightColor('#FB7185')"
+                    aria-label="Pilih warna sorot rose"
+                    title="Merah Muda (#FB7185)"
+                    class="h-6 w-6 rounded-full border border-white/25 bg-[#FB7185] transition hover:scale-110"
+                ></button>
+            </div>
+        </div>
+    </div>
+
     <!-- Simpan Preset Baru -->
     <div class="flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-3">
         <label for="style-new-preset-name" class="sr-only">Nama preset gaya baru</label>

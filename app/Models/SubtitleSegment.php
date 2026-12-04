@@ -18,6 +18,7 @@ class SubtitleSegment extends Model
         'start_seconds',
         'end_seconds',
         'text',
+        'words',
     ];
 
     /**
@@ -31,6 +32,7 @@ class SubtitleSegment extends Model
             'sequence' => 'integer',
             'start_seconds' => 'float',
             'end_seconds' => 'float',
+            'words' => 'array',
         ];
     }
 

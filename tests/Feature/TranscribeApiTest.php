@@ -279,4 +279,54 @@ class TranscribeApiTest extends TestCase
         $this->assertStringContainsString('HTTP 400', (string) $response->json('message'));
         $this->assertStringContainsString('does not support audio transcription', (string) $response->json('message'));
     }
+
+    public function test_groq_requests_word_and_segment_granularities_and_maps_words_to_segments(): void
+    {
+        config([
+            'autocutsub.groq.api_key' => 'gsk_test_primary_key',
+            'autocutsub.groq.backup_api_keys' => [],
+            'autocutsub.groq.base_url' => 'https://api.groq.com/openai/v1',
+            'autocutsub.groq.model' => 'whisper-large-v3-turbo',
+        ]);
+
+        Http::fake([
+            'https://api.groq.com/openai/v1/audio/transcriptions' => Http::response([
+                'task' => 'transcribe',
+                'language' => 'indonesian',
+                'duration' => 4.2,
+                'text' => 'Halo semuanya. Ayo mulai.',
+                'words' => [
+                    ['word' => 'Halo', 'start' => 0.1, 'end' => 0.6],
+                    ['word' => 'semuanya.', 'start' => 0.65, 'end' => 1.5],
+                    ['word' => 'Ayo', 'start' => 2.1, 'end' => 2.7],
+                    ['word' => 'mulai.', 'start' => 2.75, 'end' => 3.9],
+                ],
+                'segments' => [
+                    ['id' => 0, 'start' => 0.0, 'end' => 1.6, 'text' => 'Halo semuanya.'],
+                    ['id' => 1, 'start' => 2.0, 'end' => 4.0, 'text' => 'Ayo mulai.'],
+                ],
+            ], 200),
+        ]);
+
+        $user = User::factory()->create();
+        $audio = UploadedFile::fake()->create('voice.mp3', 120, 'audio/mpeg');
+
+        $response = $this->actingAs($user)->postJson(route('api.transcribe'), [
+            'audio' => $audio,
+            'language' => 'id',
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('segments.0.words.0.word', 'Halo')
+            ->assertJsonPath('segments.0.words.1.word', 'semuanya.')
+            ->assertJsonCount(2, 'segments.0.words')
+            ->assertJsonPath('segments.1.words.0.word', 'Ayo')
+            ->assertJsonPath('segments.1.words.1.word', 'mulai.')
+            ->assertJsonCount(2, 'segments.1.words');
+
+        Http::assertSent(function (HttpClientRequest $request): bool {
+            return $request->hasFile('timestamp_granularities[]', 'segment')
+                && $request->hasFile('timestamp_granularities[]', 'word');
+        });
+    }
 }

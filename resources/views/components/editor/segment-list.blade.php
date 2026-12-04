@@ -51,6 +51,16 @@
 
             <button
                 type="button"
+                @click="showRebreakPanel = !showRebreakPanel"
+                :aria-expanded="showRebreakPanel ? 'true' : 'false'"
+                :class="showRebreakPanel ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200' : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'"
+                class="inline-flex min-h-[34px] items-center rounded-lg border px-2 py-1 text-[11px] font-semibold transition sm:min-h-[28px]"
+            >
+                Pecah
+            </button>
+
+            <button
+                type="button"
                 @click="sortSegments()"
                 class="inline-flex min-h-[34px] items-center rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] font-semibold text-slate-200 transition hover:bg-slate-700 sm:min-h-[28px]"
             >
@@ -88,6 +98,64 @@
             </button>
         </div>
         <span class="text-[11px] text-slate-300" x-text="saveStatusText"></span>
+    </div>
+
+    <!-- Panel Smart Re-Break (Pecah Baris Otomatis) -->
+    <div
+        x-show="showRebreakPanel"
+        x-cloak
+        class="border-b border-slate-800 bg-slate-900/90 px-3 py-2.5 sm:px-4"
+    >
+        <div class="mb-2 flex items-center justify-between gap-2">
+            <div>
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+                    Smart Re-Break (Pecah Baris)
+                </span>
+                <span
+                    class="ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-medium"
+                    :class="hasWordLevelTimings ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-300'"
+                    x-text="hasWordLevelTimings ? 'Timing kata Groq' : 'Estimasi proporsional'"
+                ></span>
+            </div>
+            <button
+                type="button"
+                @click="showRebreakPanel = false"
+                class="text-[11px] text-slate-400 transition hover:text-white"
+            >
+                Tutup
+            </button>
+        </div>
+
+        <div class="grid grid-cols-3 gap-1.5">
+            <button
+                type="button"
+                @click="applySmartRebreak('shorts')"
+                class="flex flex-col items-start rounded-lg border border-slate-700 bg-slate-800/90 px-2.5 py-1.5 text-left transition hover:border-emerald-500/50 hover:bg-slate-800"
+            >
+                <span class="text-[11px] font-semibold text-white">Shorts 9:16</span>
+                <span class="text-[10px] text-slate-400">Maks 3 kata/baris</span>
+            </button>
+            <button
+                type="button"
+                @click="applySmartRebreak('balanced')"
+                class="flex flex-col items-start rounded-lg border border-slate-700 bg-slate-800/90 px-2.5 py-1.5 text-left transition hover:border-emerald-500/50 hover:bg-slate-800"
+            >
+                <span class="text-[11px] font-semibold text-white">Reels 2 Baris</span>
+                <span class="text-[10px] text-slate-400">Maks 6 kata • 22 kar</span>
+            </button>
+            <button
+                type="button"
+                @click="applySmartRebreak('standard')"
+                class="flex flex-col items-start rounded-lg border border-slate-700 bg-slate-800/90 px-2.5 py-1.5 text-left transition hover:border-emerald-500/50 hover:bg-slate-800"
+            >
+                <span class="text-[11px] font-semibold text-white">YouTube Std</span>
+                <span class="text-[10px] text-slate-400">2 baris • 42 kar</span>
+            </button>
+        </div>
+
+        <p class="mt-1.5 text-[10px] text-slate-400">
+            Menyusun ulang seluruh cue secara aman — tekan <kbd class="rounded border border-slate-700 px-1 font-mono text-slate-300">Ctrl+Z</kbd> atau tombol Undo jika ingin membatalkan.
+        </p>
     </div>
 
     <!-- Panel Geser Waktu Massal -->

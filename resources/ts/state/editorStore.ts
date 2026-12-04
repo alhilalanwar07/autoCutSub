@@ -15,10 +15,18 @@ import {
 } from '../audio/timelineRenderer';
 import {
     BUILT_IN_STYLE_PRESETS,
+    computeActiveWordStyle,
     computeOverlayStyle,
     getOverlayPositionClass,
 } from '../subtitles/overlayStyle';
 import { SegmentHistory, validateSegment } from '../subtitles/segmentHistory';
+import {
+    getActiveWordIndex,
+    remapSegmentWords,
+    resolveSegmentWordLines,
+    smartRebreakSegments,
+    type RebreakMode,
+} from '../subtitles/smartRebreak';
 import { buildSrt, formatDisplayTime, normalizeFontFamily } from '../subtitles/srtClient';
 import { mergeAdjacentSegments, parseSrt, replaceInSegments, splitSegment } from '../subtitles/srtParser';
 import {
@@ -42,6 +50,7 @@ import type {
     SegmentValidationIssue,
     SilenceAnalysisResult,
     SubtitleSegment,
+    SubtitleWord,
     TimeRange,
     TimelineMetrics,
     ToastAction,
@@ -198,6 +207,7 @@ export interface EditorState {
     findCaseSensitive: boolean;
     showTimeShift: boolean;
     timeShiftSeconds: number;
+    showRebreakPanel: boolean;
     showShortcutsModal: boolean;
     showExportModal: boolean;
     historyVersion: number;
@@ -206,6 +216,9 @@ export interface EditorState {
     readonly hasActiveVideo: boolean;
     readonly canTranscribe: boolean;
     readonly activeSubtitleText: string;
+    readonly isKaraokeHighlightActive: boolean;
+    readonly hasWordLevelTimings: boolean;
+    readonly activeSubtitleLines: Array<Array<{ text: string; isActive: boolean; key: string }>>;
     readonly subtitleOverlayStyle: Record<string, string>;
     readonly overlayContainerPositionClass: string;
     readonly canUndo: boolean;
@@ -295,6 +308,9 @@ export interface EditorState {
     mergeSegmentWithNext(index: number): void;
     sortSegments(): void;
     applyBulkTimeShift(explicitOffset?: number): void;
+    applySmartRebreak(mode: RebreakMode): void;
+    wordOverlayStyle(isActive: boolean): Record<string, string>;
+    setHighlightColor(hex: string): void;
     jumpToAdjacentSegment(direction: -1 | 1): void;
     applyFindReplace(): void;
     handleSrtImport(event: Event): Promise<void>;
@@ -351,6 +367,8 @@ export function createEditorComponent(): EditorState {
             marginV: 48,
             bold: true,
             uppercase: false,
+            highlightMode: 'none',
+            highlightColor: '#FACC15',
         },
         status: 'draft',
         segments_count: 0,
@@ -359,6 +377,8 @@ export function createEditorComponent(): EditorState {
     });
 
     initialProject.style_preset.fontFamily = normalizeFontFamily(initialProject.style_preset.fontFamily);
+    initialProject.style_preset.highlightMode = initialProject.style_preset.highlightMode ?? 'none';
+    initialProject.style_preset.highlightColor = initialProject.style_preset.highlightColor || '#FACC15';
     const initialPresets = readJsonElement<SavedStylePreset[]>('autocutsub-presets-data', []);
 
     const apiClient = new ProjectApiClient(endpoints);
@@ -367,6 +387,7 @@ export function createEditorComponent(): EditorState {
 
     let nextToastId = 1;
     let waveformRafId: number | null = null;
+    let playbackRafId: number | null = null;
     let saveProjectTimer: number | null = null;
     let syncSegmentsTimer: number | null = null;
     let lastFocusedSegmentsJson = '';
@@ -378,10 +399,18 @@ export function createEditorComponent(): EditorState {
     let cueDragStartClientX = 0;
     let cueDragInitialStart = 0;
     let cueDragInitialEnd = 0;
+    let cueDragInitialWords: SubtitleWord[] | undefined;
     let cueDragThresholdPassed = false;
     let cueDragTargets: number[] = [];
     let cueDragPointerTarget: HTMLElement | null = null;
     let suppressNextCueClick = false;
+
+    const stopPlaybackTicker = (): void => {
+        if (playbackRafId !== null) {
+            window.cancelAnimationFrame(playbackRafId);
+            playbackRafId = null;
+        }
+    };
 
     return {
         project: initialProject,
@@ -451,6 +480,7 @@ export function createEditorComponent(): EditorState {
         findCaseSensitive: false,
         showTimeShift: false,
         timeShiftSeconds: 0.25,
+        showRebreakPanel: false,
         showShortcutsModal: false,
         showExportModal: false,
         historyVersion: 0,
@@ -483,6 +513,44 @@ export function createEditorComponent(): EditorState {
                 return '';
             }
             return this.project.style_preset.uppercase ? cue.text.toUpperCase() : cue.text;
+        },
+
+        get isKaraokeHighlightActive(): boolean {
+            return (this.project.style_preset.highlightMode ?? 'none') !== 'none';
+        },
+
+        get hasWordLevelTimings(): boolean {
+            return this.project.segments.some((seg) => Array.isArray(seg.words) && seg.words.length > 0);
+        },
+
+        get activeSubtitleLines(): Array<Array<{ text: string; isActive: boolean; key: string }>> {
+            const t = this.currentTime;
+            const cue = this.project.segments.find(
+                (seg) =>
+                    t >= Number(seg.start_seconds) && t <= Number(seg.end_seconds) && seg.text.trim() !== ''
+            );
+            if (!cue) {
+                return [];
+            }
+            const lines = resolveSegmentWordLines(cue);
+            if (lines.length === 0) {
+                return [];
+            }
+            const flatWords = lines.flat().map((w) => ({
+                word: w.word,
+                start: w.start,
+                end: w.end,
+            }));
+            const activeIdx = getActiveWordIndex(flatWords, t);
+            const useUppercase = Boolean(this.project.style_preset.uppercase);
+
+            return lines.map((line) =>
+                line.map((w) => ({
+                    text: useUppercase ? w.word.toUpperCase() : w.word,
+                    isActive: w.wordIndex === activeIdx,
+                    key: `${cue.sequence}-${w.wordIndex}`,
+                }))
+            );
         },
 
         get subtitleOverlayStyle(): Record<string, string> {
@@ -747,6 +815,7 @@ export function createEditorComponent(): EditorState {
                 window.cancelAnimationFrame(waveformRafId);
                 waveformRafId = null;
             }
+            stopPlaybackTicker();
             if (saveProjectTimer !== null) {
                 window.clearTimeout(saveProjectTimer);
                 saveProjectTimer = null;
@@ -871,6 +940,7 @@ export function createEditorComponent(): EditorState {
             this.cutBlob = null;
             this.previewMode = 'original';
             this.isPlaying = false;
+            stopPlaybackTicker();
             this.currentTime = 0;
             this.duration = 0;
             this.audioSampleRate = null;
@@ -974,10 +1044,22 @@ export function createEditorComponent(): EditorState {
 
         onVideoPlay(): void {
             this.isPlaying = true;
+            stopPlaybackTicker();
+            const tick = (): void => {
+                const videoEl = document.getElementById('editor-video-player') as HTMLVideoElement | null;
+                if (!this.isPlaying || !videoEl || videoEl.paused) {
+                    playbackRafId = null;
+                    return;
+                }
+                this.currentTime = videoEl.currentTime || 0;
+                playbackRafId = window.requestAnimationFrame(tick);
+            };
+            playbackRafId = window.requestAnimationFrame(tick);
         },
 
         onVideoPause(): void {
             this.isPlaying = false;
+            stopPlaybackTicker();
         },
 
         togglePlay(): void {
@@ -1182,6 +1264,10 @@ export function createEditorComponent(): EditorState {
             cueDragStartClientX = event.clientX;
             cueDragInitialStart = Number(seg.start_seconds) || 0;
             cueDragInitialEnd = Number(seg.end_seconds) || cueDragInitialStart + 0.2;
+            cueDragInitialWords =
+                Array.isArray(seg.words) && seg.words.length > 0
+                    ? seg.words.map((w) => ({ ...w }))
+                    : undefined;
             cueDragThresholdPassed = false;
             cueDragPointerTarget = (event.currentTarget as HTMLElement | null) ?? null;
 
@@ -1252,6 +1338,13 @@ export function createEditorComponent(): EditorState {
 
             seg.start_seconds = next.start_seconds;
             seg.end_seconds = next.end_seconds;
+            seg.words = remapSegmentWords(
+                cueDragInitialWords,
+                cueDragInitialStart,
+                cueDragInitialEnd,
+                next.start_seconds,
+                next.end_seconds
+            );
             this.snapIndicatorLeftPx = next.snappedTo !== null ? timeToX(next.snappedTo, metrics) : null;
         },
 
@@ -1270,6 +1363,7 @@ export function createEditorComponent(): EditorState {
             }
 
             cueDragPointerTarget = null;
+            cueDragInitialWords = undefined;
             cueDragThresholdPassed = false;
             cueDragTargets = [];
 
@@ -1681,6 +1775,7 @@ export function createEditorComponent(): EditorState {
                         start_seconds: seg.start,
                         end_seconds: seg.end,
                         text: seg.text,
+                        words: Array.isArray(seg.words) && seg.words.length > 0 ? seg.words : undefined,
                     }));
                     this.project.transcription_source = 'groq';
                     this.transcribeProgress = 100;
@@ -1966,6 +2061,41 @@ export function createEditorComponent(): EditorState {
             );
         },
 
+        applySmartRebreak(mode: RebreakMode): void {
+            if (this.project.segments.length === 0) {
+                this.pushToast('warning', 'Belum ada segmen subtitle untuk dipecah.');
+                return;
+            }
+
+            segmentHistory.push(this.project.segments);
+            this.historyVersion += 1;
+
+            this.project.segments = smartRebreakSegments(this.project.segments, mode);
+            this.selectedSegmentIndex = null;
+            lastFocusedSegmentsJson = '';
+            this.scheduleSyncSegments();
+
+            const modeLabel =
+                mode === 'shorts'
+                    ? 'Shorts 9:16 (3 kata)'
+                    : mode === 'balanced'
+                      ? 'Reels 2 Baris'
+                      : 'YouTube Standar (42 kar)';
+            this.pushToast(
+                'success',
+                `Smart Re-Break "${modeLabel}" selesai: ${this.project.segments.length} segmen.`
+            );
+        },
+
+        wordOverlayStyle(isActive: boolean): Record<string, string> {
+            return computeActiveWordStyle(this.project.style_preset, isActive);
+        },
+
+        setHighlightColor(hex: string): void {
+            this.project.style_preset.highlightColor = hex;
+            this.scheduleSaveProject();
+        },
+
         jumpToAdjacentSegment(direction: -1 | 1): void {
             const list = this.project.segments;
             if (list.length === 0) {
@@ -2153,6 +2283,7 @@ export function createEditorComponent(): EditorState {
                         start_seconds: Number(start.toFixed(3)),
                         end_seconds: Number(end.toFixed(3)),
                         text: seg.text.trim(),
+                        words: Array.isArray(seg.words) && seg.words.length > 0 ? seg.words : undefined,
                     };
                 })
                 .filter((seg) => seg.text !== '');
@@ -2180,6 +2311,8 @@ export function createEditorComponent(): EditorState {
                 ...this.project.style_preset,
                 ...preset.settings,
                 fontFamily: normalizeFontFamily(preset.settings.fontFamily || 'Poppins'),
+                highlightMode: preset.settings.highlightMode ?? 'none',
+                highlightColor: preset.settings.highlightColor || '#FACC15',
             };
             this.scheduleSaveProject();
             this.pushToast('info', `Preset "${preset.name}" diterapkan.`);

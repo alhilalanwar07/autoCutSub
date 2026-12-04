@@ -4,6 +4,7 @@ export function cloneSegments(segments: SubtitleSegment[]): SubtitleSegment[] {
     return segments.map((seg, idx) => ({
         ...seg,
         sequence: idx + 1,
+        words: Array.isArray(seg.words) ? seg.words.map((w) => ({ ...w })) : undefined,
     }));
 }
 

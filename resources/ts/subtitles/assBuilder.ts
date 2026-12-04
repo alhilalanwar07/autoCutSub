@@ -1,5 +1,11 @@
 import type { StylePreset, SubtitleSegment } from '../types';
+import { getContrastingTextColor } from './overlayStyle';
+import { resolveSegmentWordLines } from './smartRebreak';
 import { normalizeFontFamily } from './srtClient';
+
+function escapeAssText(text: string): string {
+    return text.replace(/\{/g, '\\{').replace(/\}/g, '\\}');
+}
 
 function clamp(value: number, min: number, max: number): number {
     return Math.min(max, Math.max(min, value));
@@ -80,6 +86,62 @@ export function buildAssContent(
         'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
     ];
 
+    const highlightMode = style.highlightMode ?? 'none';
+
+    if (highlightMode === 'word-color' || highlightMode === 'word-box') {
+        const highlightHex = style.highlightColor || '#FACC15';
+        const highlightAss = hexToAssColor(highlightHex, 1);
+        const contrastAss = hexToAssColor(getContrastingTextColor(highlightHex), 1);
+        const boxBorderW = clamp(Math.max(4, outlineWidth + 2), 2, 14);
+
+        for (const seg of segments) {
+            const wordLines = resolveSegmentWordLines(seg);
+            if (wordLines.length === 0) {
+                continue;
+            }
+            const flatWords = wordLines.flat();
+            const segStart = Math.max(0, Number(seg.start_seconds) || 0);
+            const segEnd = Math.max(segStart + 0.05, Number(seg.end_seconds) || segStart + 0.5);
+
+            for (let activeIdx = 0; activeIdx < flatWords.length; activeIdx++) {
+                const intervalStart =
+                    activeIdx === 0 ? segStart : Math.max(segStart, flatWords[activeIdx].start);
+                const nextWordStart =
+                    activeIdx + 1 < flatWords.length ? flatWords[activeIdx + 1].start : segEnd;
+                const intervalEnd =
+                    activeIdx === flatWords.length - 1
+                        ? segEnd
+                        : Math.max(intervalStart + 0.02, Math.min(segEnd, nextWordStart));
+
+                if (intervalEnd <= intervalStart) {
+                    continue;
+                }
+
+                const renderedLines = wordLines.map((line) =>
+                    line
+                        .map((w) => {
+                            const displayWord = style.uppercase ? w.word.toUpperCase() : w.word;
+                            const escapedWord = escapeAssText(displayWord);
+                            if (w.wordIndex !== activeIdx) {
+                                return escapedWord;
+                            }
+                            if (highlightMode === 'word-box') {
+                                return `{\\c${contrastAss}\\3c${highlightAss}\\4c${highlightAss}\\bord${boxBorderW}\\fscx106\\fscy106}${escapedWord}{\\r}`;
+                            }
+                            return `{\\c${highlightAss}\\fscx108\\fscy108}${escapedWord}{\\r}`;
+                        })
+                        .join(' ')
+                );
+
+                lines.push(
+                    `Dialogue: 0,${formatAssTimestamp(intervalStart)},${formatAssTimestamp(intervalEnd)},Default,,0,0,0,,${renderedLines.join('\\N')}`
+                );
+            }
+        }
+
+        return lines.join('\n') + '\n';
+    }
+
     for (const seg of segments) {
         let text = seg.text.replace(/\r\n|\r/g, '\n').trim();
         if (!text) {
@@ -88,7 +150,7 @@ export function buildAssContent(
         if (style.uppercase) {
             text = text.toUpperCase();
         }
-        text = text.replace(/\{/g, '\\{').replace(/\}/g, '\\}').replace(/\n/g, '\\N');
+        text = escapeAssText(text).replace(/\n/g, '\\N');
 
         const start = Math.max(0, Number(seg.start_seconds) || 0);
         const end = Math.max(start + 0.05, Number(seg.end_seconds) || start + 0.5);
