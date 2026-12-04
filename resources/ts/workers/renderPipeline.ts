@@ -1,6 +1,13 @@
+import { buildReframeTransformGraph, normalizeReframeConfig } from '../reframe/reframeMath';
 import { buildAssContent, buildDrawtextFilterScript } from '../subtitles/assBuilder';
-import type { ClipperConfig, ClipperRenderSpec, ProgressBarSpec } from '../types';
-import { buildVideoTransformGraph, resolveExportProfile, type ResolvedExportProfile } from './exportOptions';
+import type {
+    ClipperConfig,
+    ClipperRenderSpec,
+    ProgressBarSpec,
+    ReframeConfig,
+    ReframeLayoutMode,
+} from '../types';
+import { resolveExportProfile, type ResolvedExportProfile } from './exportOptions';
 
 export const DEFAULT_CLIPPER_CONFIG: ClipperConfig = {
     speed: 1.0,
@@ -51,6 +58,7 @@ export interface CompiledRenderPlan {
     textFiles: Array<{ filename: string; content: string }>;
     assContent: string | null;
     effectiveDurationSeconds: number;
+    usesSecondaryVideo: boolean;
 }
 
 /**
@@ -85,7 +93,7 @@ function applyClipperPatch(current: ClipperConfig, patch?: Partial<ClipperConfig
 
     return {
         speed: clampedSpeed,
-        reframe: {
+        reframe: normalizeReframeConfig({
             ...current.reframe,
             ...patch.reframe,
             topCamera: {
@@ -99,7 +107,7 @@ function applyClipperPatch(current: ClipperConfig, patch?: Partial<ClipperConfig
             keyframes: Array.isArray(patch.reframe?.keyframes)
                 ? patch.reframe.keyframes.map((kf) => ({ ...kf }))
                 : [...current.reframe.keyframes],
-        },
+        }),
         branding: {
             ...current.branding,
             ...patch.branding,
@@ -159,20 +167,41 @@ export function buildProgressBarFilter(
  */
 export function compileClipperRenderPlan(spec: ClipperRenderSpec): CompiledRenderPlan {
     const clipper = mergeClipperConfig(spec.clipperConfig);
-    const profile = resolveExportProfile(spec.sourceWidth, spec.sourceHeight, spec.exportOptions);
+    const effectiveMode: ReframeLayoutMode =
+        spec.clipperConfig?.reframe?.mode ?? spec.exportOptions.aspectRatio;
+    const effectiveReframe: ReframeConfig = normalizeReframeConfig({
+        ...clipper.reframe,
+        mode: effectiveMode,
+    });
+    const profile = resolveExportProfile(spec.sourceWidth, spec.sourceHeight, {
+        ...spec.exportOptions,
+        aspectRatio: effectiveMode,
+    });
     const speedStages = buildSpeedFilterStages(clipper.speed, spec.hasAudio);
     const speedMultiplier = speedStages.videoFilter ? clipper.speed : 1.0;
     const effectiveDurationSeconds = spec.durationSeconds > 0 ? spec.durationSeconds / speedMultiplier : 0;
 
     const filterStages: string[] = [];
-    let transformGraph = buildVideoTransformGraph(profile, spec.exportOptions.aspectRatio);
+    let reframeInputPad = '0:v';
 
     if (speedStages.videoFilter) {
         filterStages.push(`[0:v]${speedStages.videoFilter}[v_timed]`);
-        transformGraph = transformGraph.replace('[0:v]', '[v_timed]');
+        reframeInputPad = 'v_timed';
     }
 
-    filterStages.push(transformGraph);
+    filterStages.push(
+        buildReframeTransformGraph({
+            inputPad: reframeInputPad,
+            sourceWidth: spec.sourceWidth,
+            sourceHeight: spec.sourceHeight,
+            profile,
+            reframe: effectiveReframe,
+            speedMultiplier,
+            effectiveDurationSeconds,
+            secondarySourceWidth: spec.secondaryVideo?.width,
+            secondarySourceHeight: spec.secondaryVideo?.height,
+        })
+    );
 
     const progressFilter = buildProgressBarFilter(
         {
@@ -242,5 +271,6 @@ export function compileClipperRenderPlan(spec: ClipperRenderSpec): CompiledRende
         textFiles,
         assContent,
         effectiveDurationSeconds,
+        usesSecondaryVideo: effectiveMode === 'dual-video',
     };
 }

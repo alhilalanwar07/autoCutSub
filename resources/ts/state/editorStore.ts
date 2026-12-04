@@ -68,6 +68,7 @@ import { mergeAlpineSlices } from './slices/alpineSlices';
 import { createClipperShellSlice, type ClipperShellSliceFields } from './slices/clipperShellSlice';
 import { createClipSlice, type ClipSliceFields } from './slices/clipSlice';
 import { createExportSlice, type ExportSliceFields } from './slices/exportSlice';
+import { createReframeSlice, type ReframeSliceFields } from './slices/reframeSlice';
 
 const AUTO_CUT_PRESETS: AutoCutPreset[] = [
     {
@@ -138,7 +139,8 @@ function isEditableTarget(target: EventTarget | null): boolean {
     return target.isContentEditable;
 }
 
-export interface EditorState extends ClipperShellSliceFields, ClipSliceFields, ExportSliceFields {
+export interface EditorState
+    extends ClipperShellSliceFields, ClipSliceFields, ExportSliceFields, ReframeSliceFields {
     project: ProjectPayload;
     presets: SavedStylePreset[];
     builtInPresets: BuiltInStyleTemplate[];
@@ -419,7 +421,10 @@ export function createEditorComponent(): EditorState {
 
     type CoreEditorFields = Omit<
         EditorState,
-        keyof ClipperShellSliceFields | keyof ClipSliceFields | keyof ExportSliceFields
+        | keyof ClipperShellSliceFields
+        | keyof ClipSliceFields
+        | keyof ExportSliceFields
+        | keyof ReframeSliceFields
     >;
 
     const coreState: CoreEditorFields & ThisType<EditorState> = {
@@ -563,7 +568,13 @@ export function createEditorComponent(): EditorState {
         },
 
         get subtitleOverlayStyle(): Record<string, string> {
-            return computeOverlayStyle(this.project.style_preset, this.videoHeight, this.videoRenderHeight);
+            const targetHeight =
+                this.activeReframeMode === 'original' ? this.videoHeight : this.activeOutputProfile.height;
+            const renderHeight =
+                this.activeReframeMode === 'original'
+                    ? this.videoRenderHeight
+                    : this.reframeFrameRenderHeight;
+            return computeOverlayStyle(this.project.style_preset, targetHeight, renderHeight);
         },
 
         get overlayContainerPositionClass(): string {
@@ -712,6 +723,7 @@ export function createEditorComponent(): EditorState {
 
             this.layoutPreset = detectLayoutPreset();
             window.setTimeout(() => {
+                this.measureReframeStage();
                 this.updateTimelineViewportWidth();
                 this.scheduleWaveformRedraw();
             }, 60);
@@ -723,6 +735,7 @@ export function createEditorComponent(): EditorState {
                 if (videoEl?.clientHeight) {
                     this.videoRenderHeight = videoEl.clientHeight;
                 }
+                this.measureReframeStage();
                 this.updateTimelineViewportWidth();
                 this.scheduleWaveformRedraw();
             };
@@ -871,6 +884,7 @@ export function createEditorComponent(): EditorState {
             if (this.cutUrl) {
                 URL.revokeObjectURL(this.cutUrl);
             }
+            this.clearSecondaryVideo();
             whisperClient.terminate();
         },
 
@@ -1059,6 +1073,8 @@ export function createEditorComponent(): EditorState {
             videoEl.playbackRate = this.playbackRate;
             videoEl.muted = this.isMuted;
             videoEl.volume = this.volume;
+            this.measureReframeStage();
+            this.syncCompanionVideos(true);
             this.updateTimelineViewportWidth();
             this.scheduleWaveformRedraw();
         },
@@ -1081,11 +1097,13 @@ export function createEditorComponent(): EditorState {
                 }
             }
 
+            this.syncCompanionVideos(false);
             this.scheduleWaveformRedraw();
         },
 
         onVideoPlay(): void {
             this.isPlaying = true;
+            this.syncCompanionVideos(false);
             stopPlaybackTicker();
             const tick = (): void => {
                 const videoEl = document.getElementById('editor-video-player') as HTMLVideoElement | null;
@@ -1101,6 +1119,7 @@ export function createEditorComponent(): EditorState {
 
         onVideoPause(): void {
             this.isPlaying = false;
+            this.syncCompanionVideos(false);
             stopPlaybackTicker();
         },
 
@@ -1127,6 +1146,7 @@ export function createEditorComponent(): EditorState {
             const nextTime = Math.min(Math.max(0, maxTime), Math.max(0, videoEl.currentTime + deltaSeconds));
             videoEl.currentTime = nextTime;
             this.currentTime = nextTime;
+            this.syncCompanionVideos(true);
             this.scheduleWaveformRedraw();
         },
 
@@ -1137,6 +1157,7 @@ export function createEditorComponent(): EditorState {
             }
             videoEl.currentTime = 0;
             this.currentTime = 0;
+            this.syncCompanionVideos(true);
             this.scheduleWaveformRedraw();
         },
 
@@ -1148,6 +1169,7 @@ export function createEditorComponent(): EditorState {
             const target = Math.max(0, (videoEl.duration || this.effectiveTimelineDuration) - 0.05);
             videoEl.currentTime = target;
             this.currentTime = target;
+            this.syncCompanionVideos(true);
             this.scheduleWaveformRedraw();
         },
 
@@ -1158,6 +1180,7 @@ export function createEditorComponent(): EditorState {
             if (videoEl) {
                 videoEl.playbackRate = safeRate;
             }
+            this.syncCompanionVideos(false);
         },
 
         toggleMute(): void {
@@ -1276,6 +1299,7 @@ export function createEditorComponent(): EditorState {
                 videoEl.currentTime = targetTime;
             }
             this.currentTime = targetTime;
+            this.syncCompanionVideos(true);
             this.scheduleWaveformRedraw();
         },
 
@@ -1499,6 +1523,7 @@ export function createEditorComponent(): EditorState {
                 videoEl.currentTime = targetTime;
             }
             this.currentTime = targetTime;
+            this.syncCompanionVideos(true);
             this.scheduleWaveformRedraw();
         },
 
@@ -2241,6 +2266,7 @@ export function createEditorComponent(): EditorState {
                 videoEl.currentTime = target;
             }
             this.currentTime = target;
+            this.syncCompanionVideos(true);
             this.scheduleWaveformRedraw();
         },
 
@@ -2434,6 +2460,7 @@ export function createEditorComponent(): EditorState {
         createClipSlice(apiClient, (segments) => {
             segmentHistory.push(segments);
         }),
+        createReframeSlice(),
         createExportSlice(initialAspectRatio)
     );
 }

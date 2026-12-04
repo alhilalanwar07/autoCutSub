@@ -434,7 +434,9 @@ export class FfmpegService {
         onProgress?: (pct: number) => void,
         onStatus?: (message: string) => void,
         exportOptions?: Partial<VideoExportOptions>,
-        clipperConfig?: Partial<ClipperConfig> | null
+        clipperConfig?: Partial<ClipperConfig> | null,
+        secondaryVideoBlob?: Blob | null,
+        secondaryDimensions?: { width: number; height: number } | null
     ): Promise<Blob> {
         const nonEmptySegments = segments.filter((s) => s.text.trim() !== '');
         if (nonEmptySegments.length === 0) {
@@ -493,7 +495,29 @@ export class FfmpegService {
                 style,
                 exportOptions: resolvedOptions,
                 clipperConfig,
+                secondaryVideo: secondaryDimensions ?? null,
             });
+
+            const inputArgs = ['-i', inputName];
+            if (renderPlan.usesSecondaryVideo) {
+                if (!secondaryVideoBlob) {
+                    throw new Error(
+                        'Pilih video lokal kedua (Gameplay / B-Roll) terlebih dahulu untuk mode Dual-Video.'
+                    );
+                }
+                const secExt =
+                    secondaryVideoBlob instanceof File
+                        ? this.extractExtension(secondaryVideoBlob.name, 'mp4')
+                        : 'mp4';
+                const secondaryInputName = `burn_secondary.${secExt}`;
+                tempFiles.push(secondaryInputName);
+                onStatus?.('Menulis video lokal kedua (Dual-Video) ke memori browser...');
+                await ffmpeg.writeFile(
+                    secondaryInputName,
+                    new Uint8Array(await secondaryVideoBlob.arrayBuffer())
+                );
+                inputArgs.push('-stream_loop', '-1', '-i', secondaryInputName);
+            }
 
             onStatus?.(
                 `Merender burn-in subtitle MP4 (${renderPlan.profile.width}×${renderPlan.profile.height}, CRF ${renderPlan.profile.crf})...`
@@ -513,8 +537,7 @@ export class FfmpegService {
             await ffmpeg.writeFile('filter_export.txt', new TextEncoder().encode(renderPlan.filterComplex));
 
             const args = [
-                '-i',
-                inputName,
+                ...inputArgs,
                 '-filter_complex_script',
                 'filter_export.txt',
                 '-map',

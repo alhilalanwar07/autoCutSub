@@ -118,77 +118,185 @@
             </label>
         </div>
 
-        <!-- Video Player + Live Subtitle Overlay + Safe Zones -->
+        <!-- Video Player WYSIWYG Reframe Frame + Live Subtitle Overlay + Safe Zones -->
         <div
             x-show="hasActiveVideo"
             x-cloak
-            @click="togglePlay()"
-            class="relative flex h-full w-full cursor-pointer items-center justify-center overflow-hidden rounded-lg bg-black shadow-2xl"
+            @click="handleMonitorBackgroundClick()"
+            class="relative flex h-full w-full items-center justify-center overflow-hidden rounded-lg bg-black shadow-2xl"
         >
-            <video
-                id="editor-video-player"
-                x-ref="videoPlayer"
-                :src="activeVideoUrl"
-                playsinline
-                @loadedmetadata="onVideoLoadedMetadata($el)"
-                @timeupdate="onVideoTimeUpdate($el)"
-                @play="onVideoPlay()"
-                @pause="onVideoPause()"
-                @ended="onVideoPause()"
-                class="max-h-full max-w-full object-contain"
-            ></video>
-
-            <!-- Live Subtitle Overlay -->
             <div
-                x-show="activeSubtitleText !== ''"
-                class="pointer-events-none absolute inset-x-3 bottom-4 top-4 flex justify-center sm:inset-x-6"
-                :class="overlayContainerPositionClass"
+                id="editor-reframe-frame"
+                :style="reframeFrameContainerStyle"
+                :class="activeReframeMode === 'original'
+                    ? 'relative flex items-center justify-center'
+                    : 'relative flex shrink-0 flex-col overflow-hidden rounded-lg border border-slate-700/90 bg-black shadow-2xl'"
             >
-                <span
-                    x-show="!isKaraokeHighlightActive"
-                    x-text="activeSubtitleText"
-                    :style="subtitleOverlayStyle"
-                    class="max-w-[92%] whitespace-pre-line rounded px-2.5 py-1 text-center leading-snug"
-                ></span>
+                <!-- Latar Blur 9:16-blur -->
+                <video
+                    id="editor-video-player-blur-bg"
+                    x-show="activeReframeMode === '9:16-blur'"
+                    x-cloak
+                    :src="activeVideoUrl"
+                    muted
+                    playsinline
+                    aria-hidden="true"
+                    class="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-80 blur-xl"
+                ></video>
+
+                <!-- Viewport Kamera Utama (Atas / Tunggal / Asli) -->
+                <div
+                    @click.stop="if (!isDraggableReframeMode) togglePlay()"
+                    @pointerdown="startReframeDrag($event, isSplitReframeMode ? 'top' : 'single')"
+                    @pointermove="moveReframeDrag($event)"
+                    @pointerup="endReframeDrag($event)"
+                    @pointercancel="endReframeDrag($event)"
+                    :style="primaryViewportStyle"
+                    :class="[
+                        isDraggableReframeMode ? 'touch-none cursor-grab active:cursor-grabbing' : 'cursor-pointer',
+                        isSplitReframeMode
+                            ? 'relative z-10 w-full overflow-hidden border-b border-slate-900/90'
+                            : (isCustomCropPreview
+                                ? 'relative z-10 h-full w-full overflow-hidden'
+                                : 'relative z-10 flex h-full w-full items-center justify-center')
+                    ]"
+                >
+                    <video
+                        id="editor-video-player"
+                        x-ref="videoPlayer"
+                        :src="activeVideoUrl"
+                        playsinline
+                        @loadedmetadata="onVideoLoadedMetadata($el)"
+                        @timeupdate="onVideoTimeUpdate($el)"
+                        @play="onVideoPlay()"
+                        @pause="onVideoPause()"
+                        @ended="onVideoPause()"
+                        :style="primaryVideoElementStyle"
+                        :class="isCustomCropPreview
+                            ? 'pointer-events-none block select-none'
+                            : 'relative z-10 max-h-full max-w-full object-contain'"
+                    ></video>
+                </div>
+
+                <!-- Viewport Kamera Bawah (Split-Screen 2-Speaker / Dual-Video) -->
+                <div
+                    x-show="isSplitReframeMode"
+                    x-cloak
+                    @click.stop
+                    @pointerdown="startReframeDrag($event, 'bottom')"
+                    @pointermove="moveReframeDrag($event)"
+                    @pointerup="endReframeDrag($event)"
+                    @pointercancel="endReframeDrag($event)"
+                    :style="bottomViewportStyle"
+                    class="relative z-10 w-full touch-none cursor-grab overflow-hidden bg-slate-950 active:cursor-grabbing"
+                >
+                    <video
+                        id="editor-video-player-split-mirror"
+                        x-show="activeReframeMode === 'dual-speaker'"
+                        :src="activeVideoUrl"
+                        muted
+                        playsinline
+                        aria-hidden="true"
+                        :style="bottomSplitVideoStyle"
+                        class="pointer-events-none block select-none"
+                    ></video>
+
+                    <video
+                        id="editor-video-player-secondary"
+                        x-show="activeReframeMode === 'dual-video' && Boolean(secondaryVideoUrl)"
+                        :src="secondaryVideoUrl"
+                        muted
+                        loop
+                        playsinline
+                        @loadedmetadata="onSecondaryVideoLoadedMetadata($el)"
+                        aria-hidden="true"
+                        :style="bottomSplitVideoStyle"
+                        class="pointer-events-none block select-none"
+                    ></video>
+
+                    <div
+                        x-show="activeReframeMode === 'dual-video' && !secondaryVideoUrl"
+                        @pointerdown.stop
+                        class="flex h-full w-full flex-col items-center justify-center gap-1.5 border-t border-dashed border-slate-700 bg-slate-950/90 p-2 text-center"
+                    >
+                        <span class="text-[11px] font-medium text-slate-300">Belum ada Video ke-2 (Gameplay / B-Roll)</span>
+                        <label
+                            for="stage-secondary-video-picker"
+                            class="inline-flex cursor-pointer items-center rounded-md bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-500"
+                        >
+                            <span>Pilih Video ke-2</span>
+                            <input
+                                id="stage-secondary-video-picker"
+                                name="stage_secondary_video"
+                                type="file"
+                                accept="video/*"
+                                class="sr-only"
+                                @change="handleSecondaryVideoInput($event)"
+                            >
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Badge HUD Reframe Aktif -->
+                <div
+                    x-show="activeReframeMode !== 'original'"
+                    x-cloak
+                    class="pointer-events-none absolute left-2 top-2 z-30 rounded-md border border-slate-700/80 bg-slate-950/80 px-2 py-0.5 font-mono text-[10px] font-semibold text-indigo-200 backdrop-blur-sm"
+                    x-text="reframeHudReadout"
+                ></div>
+
+                <!-- Live Subtitle Overlay -->
+                <div
+                    x-show="activeSubtitleText !== ''"
+                    class="pointer-events-none absolute inset-x-3 bottom-4 top-4 z-20 flex justify-center sm:inset-x-6"
+                    :class="overlayContainerPositionClass"
+                >
+                    <span
+                        x-show="!isKaraokeHighlightActive"
+                        x-text="activeSubtitleText"
+                        :style="subtitleOverlayStyle"
+                        class="max-w-[92%] whitespace-pre-line rounded px-2.5 py-1 text-center leading-snug"
+                    ></span>
+
+                    <div
+                        x-show="isKaraokeHighlightActive && activeSubtitleLines.length > 0"
+                        x-cloak
+                        :style="subtitleOverlayStyle"
+                        class="flex max-w-[92%] flex-col items-center gap-0.5 rounded px-2.5 py-1 text-center leading-snug"
+                    >
+                        <template x-for="(line, lIdx) in activeSubtitleLines" :key="'kl-' + lIdx">
+                            <div class="flex flex-wrap justify-center gap-x-[0.28em]">
+                                <template x-for="word in line" :key="word.key">
+                                    <span
+                                        :style="wordOverlayStyle(word.isActive)"
+                                        x-text="word.text"
+                                    ></span>
+                                </template>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+
+                <!-- Safe Zone Guides (9:16 Reels/Shorts/TikTok & 16:9 TV/Title Safe) -->
+                <div
+                    x-show="safeZoneMode === '9:16'"
+                    x-cloak
+                    aria-hidden="true"
+                    class="pointer-events-none absolute inset-y-2 left-1/2 z-20 aspect-[9/16] -translate-x-1/2 border border-dashed border-amber-400/70 bg-amber-400/5"
+                >
+                    <div class="absolute inset-x-2 top-8 bottom-16 right-8 border border-dotted border-emerald-400/60">
+                        <span class="rounded bg-slate-950/80 px-1 text-[9px] font-semibold text-amber-300">9:16 Safe</span>
+                    </div>
+                </div>
 
                 <div
-                    x-show="isKaraokeHighlightActive && activeSubtitleLines.length > 0"
+                    x-show="safeZoneMode === '16:9'"
                     x-cloak
-                    :style="subtitleOverlayStyle"
-                    class="flex max-w-[92%] flex-col items-center gap-0.5 rounded px-2.5 py-1 text-center leading-snug"
+                    aria-hidden="true"
+                    class="pointer-events-none absolute inset-[8%] z-20 border border-dashed border-sky-400/70"
                 >
-                    <template x-for="(line, lIdx) in activeSubtitleLines" :key="'kl-' + lIdx">
-                        <div class="flex flex-wrap justify-center gap-x-[0.28em]">
-                            <template x-for="word in line" :key="word.key">
-                                <span
-                                    :style="wordOverlayStyle(word.isActive)"
-                                    x-text="word.text"
-                                ></span>
-                            </template>
-                        </div>
-                    </template>
+                    <span class="rounded bg-slate-950/80 px-1 text-[9px] font-semibold text-sky-300">Title Safe 16:9</span>
                 </div>
-            </div>
-
-            <!-- Safe Zone Guides (9:16 Reels/Shorts/TikTok & 16:9 TV/Title Safe) -->
-            <div
-                x-show="safeZoneMode === '9:16'"
-                x-cloak
-                aria-hidden="true"
-                class="pointer-events-none absolute inset-y-2 left-1/2 aspect-[9/16] -translate-x-1/2 border border-dashed border-amber-400/70 bg-amber-400/5"
-            >
-                <div class="absolute inset-x-2 top-8 bottom-16 right-8 border border-dotted border-emerald-400/60">
-                    <span class="rounded bg-slate-950/80 px-1 text-[9px] font-semibold text-amber-300">9:16 Safe</span>
-                </div>
-            </div>
-
-            <div
-                x-show="safeZoneMode === '16:9'"
-                x-cloak
-                aria-hidden="true"
-                class="pointer-events-none absolute inset-[8%] border border-dashed border-sky-400/70"
-            >
-                <span class="rounded bg-slate-950/80 px-1 text-[9px] font-semibold text-sky-300">Title Safe 16:9</span>
             </div>
         </div>
     </div>

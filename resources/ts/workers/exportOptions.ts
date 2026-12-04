@@ -73,6 +73,18 @@ export function resolveExportProfile(
         };
     }
 
+    if (options.aspectRatio === 'dual-speaker' || options.aspectRatio === 'dual-video') {
+        const use1080 =
+            options.quality === 'high' || (options.quality === 'standard' && Math.max(srcW, srcH) >= 1080);
+        return {
+            width: use1080 ? 1080 : 720,
+            height: use1080 ? 1920 : 1280,
+            ...qualityCfg,
+            needsScaleOrCrop: true,
+            filenameSuffix: '-9x16-split',
+        };
+    }
+
     if (options.aspectRatio === '1:1-crop') {
         const use1080 =
             options.quality === 'high' || (options.quality === 'standard' && Math.max(srcW, srcH) >= 1080);

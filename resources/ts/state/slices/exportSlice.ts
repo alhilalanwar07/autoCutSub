@@ -37,7 +37,7 @@ export function createExportSlice(
         get exportOutputLabel(): string {
             const profile = resolveExportProfile(this.videoWidth, this.videoHeight, {
                 quality: this.exportQuality,
-                aspectRatio: this.exportAspectRatio,
+                aspectRatio: this.activeReframeMode,
                 normalizeAudio: this.exportNormalizeAudio,
             });
             return `${profile.width}×${profile.height} • CRF ${profile.crf}`;
@@ -100,7 +100,7 @@ export function createExportSlice(
             await this.syncSegmentsNow();
             const profile = resolveExportProfile(this.videoWidth, this.videoHeight, {
                 quality: this.exportQuality,
-                aspectRatio: this.exportAspectRatio,
+                aspectRatio: this.activeReframeMode,
                 normalizeAudio: this.exportNormalizeAudio,
             });
             const assContent = buildAssContent(
@@ -144,6 +144,14 @@ export function createExportSlice(
                 return;
             }
 
+            if (this.activeReframeMode === 'dual-video' && !this.secondaryVideoFile) {
+                this.pushToast(
+                    'error',
+                    'Pilih video lokal kedua (Gameplay / B-Roll) terlebih dahulu di tab Frame & Efek untuk mode Dual-Video.'
+                );
+                return;
+            }
+
             await this.syncSegmentsNow();
             this.isBurning = true;
             this.burnStatus = 'Menyiapkan engine FFmpeg.wasm...';
@@ -151,7 +159,7 @@ export function createExportSlice(
 
             const exportOptions = {
                 quality: this.exportQuality,
-                aspectRatio: this.exportAspectRatio,
+                aspectRatio: this.activeReframeMode,
                 normalizeAudio: this.exportNormalizeAudio,
             };
             const profile = resolveExportProfile(this.videoWidth, this.videoHeight, exportOptions);
@@ -173,7 +181,11 @@ export function createExportSlice(
                         this.burnStatus = status;
                     },
                     exportOptions,
-                    this.project.clipper_config
+                    this.project.clipper_config,
+                    this.secondaryVideoFile,
+                    this.secondaryVideoFile
+                        ? { width: this.secondaryVideoWidth, height: this.secondaryVideoHeight }
+                        : null
                 );
 
                 triggerBlobDownload(

@@ -149,4 +149,98 @@ describe('renderPipeline & Alpine slice composition', () => {
         composed.count = 9;
         expect(composed.doubled).toBe(18);
     });
+
+    it('compileClipperRenderPlan mendukung dual-speaker, dual-video, dan keyframe crop terpadu', () => {
+        const defaultStyle = BUILT_IN_STYLE_PRESETS[0].settings;
+        const segments = [{ sequence: 1, start_seconds: 0, end_seconds: 2.0, text: 'Halo split' }];
+
+        const dualSpeakerPlan = compileClipperRenderPlan({
+            sourceWidth: 1920,
+            sourceHeight: 1080,
+            durationSeconds: 15,
+            hasAudio: true,
+            supportsAss: true,
+            supportsLoudnorm: false,
+            segments,
+            style: defaultStyle,
+            exportOptions: {
+                quality: 'standard',
+                aspectRatio: 'dual-speaker',
+                normalizeAudio: false,
+            },
+            clipperConfig: {
+                reframe: {
+                    mode: 'dual-speaker',
+                    cropX: 0.5,
+                    cropY: 0.5,
+                    zoom: 1.0,
+                    splitRatio: 0.6,
+                    topCamera: { cropX: 0.2, cropY: 0.5, zoom: 1.0 },
+                    bottomCamera: { cropX: 0.8, cropY: 0.5, zoom: 1.1 },
+                    keyframes: [],
+                },
+            },
+        });
+
+        expect(dualSpeakerPlan.usesSecondaryVideo).toBe(false);
+        expect(dualSpeakerPlan.profile.filenameSuffix).toBe('-9x16-split');
+        expect(dualSpeakerPlan.profile.height).toBe(1920);
+        expect(dualSpeakerPlan.filterComplex).toContain('vstack=inputs=2,setsar=1[reframed]');
+
+        const dualVideoPlan = compileClipperRenderPlan({
+            sourceWidth: 1920,
+            sourceHeight: 1080,
+            durationSeconds: 15,
+            hasAudio: true,
+            supportsAss: true,
+            supportsLoudnorm: false,
+            segments,
+            style: defaultStyle,
+            exportOptions: {
+                quality: 'fast',
+                aspectRatio: 'dual-video',
+                normalizeAudio: false,
+            },
+            secondaryVideo: { width: 1280, height: 720 },
+        });
+
+        expect(dualVideoPlan.usesSecondaryVideo).toBe(true);
+        expect(dualVideoPlan.profile.width).toBe(720);
+        expect(dualVideoPlan.profile.height).toBe(1280);
+        expect(dualVideoPlan.filterComplex).toContain('[1:v]crop=');
+        expect(dualVideoPlan.filterComplex).toContain('vstack=inputs=2:shortest=1,setsar=1[reframed]');
+
+        const keyframeSpeedPlan = compileClipperRenderPlan({
+            sourceWidth: 1920,
+            sourceHeight: 1080,
+            durationSeconds: 20,
+            hasAudio: true,
+            supportsAss: true,
+            supportsLoudnorm: false,
+            segments,
+            style: defaultStyle,
+            exportOptions: {
+                quality: 'standard',
+                aspectRatio: '9:16-crop',
+                normalizeAudio: false,
+            },
+            clipperConfig: {
+                speed: 1.25,
+                reframe: {
+                    mode: '9:16-crop',
+                    cropX: 0,
+                    cropY: 0.5,
+                    zoom: 1.0,
+                    splitRatio: 0.5,
+                    topCamera: { cropX: 0.25, cropY: 0.5, zoom: 1.0 },
+                    bottomCamera: { cropX: 0.75, cropY: 0.5, zoom: 1.0 },
+                    keyframes: [{ time: 10, cropX: 1, cropY: 0.5, zoom: 1.0 }],
+                },
+            },
+        });
+
+        expect(keyframeSpeedPlan.effectiveDurationSeconds).toBeCloseTo(16, 4);
+        expect(keyframeSpeedPlan.filterComplex).toContain('[0:v]setpts=PTS/1.250[v_timed]');
+        expect(keyframeSpeedPlan.filterComplex).toContain("x='if(lt(t,8.000),0,1312)'");
+    });
 });

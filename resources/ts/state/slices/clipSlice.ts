@@ -202,6 +202,7 @@ export function createClipSlice(
                 videoEl.currentTime = Number(clip.start_seconds);
             }
             this.currentTime = Number(clip.start_seconds);
+            this.syncCompanionVideos(true);
             this.scheduleWaveformRedraw();
         },
 

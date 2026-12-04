@@ -232,6 +232,23 @@
                         </div>
                     </template>
 
+                    <!-- Camera Reframe Keyframe Markers (Track A1) -->
+                    <template x-if="activeReframeKeyframes.length > 0">
+                        <div class="pointer-events-none absolute inset-x-0 top-0 z-20 h-4">
+                            <template x-for="(kf, kIdx) in activeReframeKeyframes" :key="'kf-tl-' + kIdx">
+                                <button
+                                    type="button"
+                                    @pointerdown.stop
+                                    @click.stop="seekToCameraKeyframe(kf)"
+                                    :style="'left:' + reframeKeyframeLeftPx(kf.time) + 'px'"
+                                    :title="'Keyframe Kamera @ ' + formatTime(kf.time) + ' (X ' + Math.round(kf.cropX * 100) + '%, ' + kf.zoom.toFixed(1) + 'x)'"
+                                    aria-label="Lompat ke keyframe kamera"
+                                    class="pointer-events-auto absolute top-1 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border border-white/80 bg-violet-500 shadow transition hover:scale-125 hover:bg-violet-400"
+                                ></button>
+                            </template>
+                        </div>
+                    </template>
+
                     <!-- Bracket Rentang Mark In - Out (Track A1) -->
                     <div
                         x-show="hasValidClipRange"

@@ -8,23 +8,7 @@
     </div>
 
     <div class="space-y-3 text-xs">
-        <div>
-            <label for="frame-aspect-ratio" class="block text-[11px] font-semibold uppercase tracking-wide text-slate-300">
-                Rasio Frame Output
-            </label>
-            <select
-                id="frame-aspect-ratio"
-                name="frame_aspect_ratio"
-                :value="exportAspectRatio"
-                @change="setReframeAspectPreset($event.target.value)"
-                class="mt-1 block min-h-[40px] w-full rounded-lg border-slate-700 bg-slate-950 text-xs text-slate-100 focus:border-indigo-500 focus:ring-indigo-500"
-            >
-                <option value="original">Rasio Asli Video</option>
-                <option value="9:16-crop">9:16 Vertical (Center Crop)</option>
-                <option value="9:16-blur">9:16 Vertical (Latar Blur Fit)</option>
-                <option value="1:1-crop">1:1 Square (Sosial Feed)</option>
-            </select>
-        </div>
+        <x-editor.reframe-panel />
 
         <div>
             <label for="frame-clip-speed" class="block text-[11px] font-semibold uppercase tracking-wide text-slate-300">
@@ -88,6 +72,6 @@
     </div>
 
     <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-[11px] leading-relaxed text-slate-400">
-        Pengaturan di atas otomatis tersimpan pada konfigurasi proyek dan ikut ter-render lewat <span class="font-mono text-indigo-300">renderPipeline</span>. Kontrol <strong class="text-slate-200">Split-Screen</strong> &amp; <strong class="text-slate-200">Keyframe Kamera</strong> akan hadir di Tahap 2.
+        Seluruh preset layout, keyframe kamera, proporsi split-screen, kecepatan klip, dan progress bar otomatis tersimpan serta ter-render lewat <span class="font-mono text-indigo-300">renderPipeline</span>.
     </div>
 </section>

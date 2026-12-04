@@ -37,15 +37,7 @@ export function createClipperShellSlice(): ClipperShellSliceFields & ThisType<Ed
         },
 
         setReframeAspectPreset(aspect: ExportAspectRatio): void {
-            this.exportAspectRatio = aspect;
-            const current = mergeClipperConfig(this.project.clipper_config);
-            this.project.clipper_config = mergeClipperConfig(current, {
-                reframe: {
-                    ...current.reframe,
-                    mode: aspect,
-                },
-            });
-            this.scheduleSaveProject();
+            this.setReframeMode(aspect);
         },
     };
 }

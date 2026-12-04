@@ -56,13 +56,16 @@
                         <select
                             id="export-aspect-ratio"
                             name="export_aspect_ratio"
-                            x-model="exportAspectRatio"
+                            :value="activeReframeMode"
+                            @change="setReframeMode($event.target.value)"
                             class="mt-1 block min-h-[36px] w-full rounded-lg border-slate-700 bg-slate-900 text-xs text-slate-100 focus:border-indigo-500 focus:ring-indigo-500"
                         >
                             <option value="original">Rasio Asli Video</option>
-                            <option value="9:16-crop">9:16 Vertical (Center Crop)</option>
+                            <option value="9:16-crop">9:16 Vertical (Custom Crop)</option>
                             <option value="9:16-blur">9:16 Vertical (Latar Blur Fit)</option>
                             <option value="1:1-crop">1:1 Square (Sosial Feed)</option>
+                            <option value="dual-speaker">9:16 Split-Screen (2-Speaker)</option>
+                            <option value="dual-video">9:16 Split-Screen (Dual Video)</option>
                         </select>
                     </div>
 

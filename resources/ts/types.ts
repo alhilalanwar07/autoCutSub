@@ -1,4 +1,4 @@
-import type { ClipperConfig, ProjectClipDto } from './types/clipper';
+import type { ClipperConfig, ProjectClipDto, ReframeLayoutMode } from './types/clipper';
 
 export * from './types/clipper';
 
@@ -179,7 +179,7 @@ export interface TimelineMetrics {
 }
 
 export type ExportQualityPreset = 'fast' | 'standard' | 'high';
-export type ExportAspectRatio = 'original' | '9:16-crop' | '9:16-blur' | '1:1-crop';
+export type ExportAspectRatio = ReframeLayoutMode;
 
 export interface VideoExportOptions {
     quality: ExportQualityPreset;

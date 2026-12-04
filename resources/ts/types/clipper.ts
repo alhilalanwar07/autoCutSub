@@ -99,8 +99,16 @@ export interface ClipperRenderSpec {
     exportOptions: VideoExportOptions;
     clipperConfig?: Partial<ClipperConfig> | null;
     subtitleFilterInputPad?: string;
+    secondaryVideo?: { width: number; height: number } | null;
 }
 
 export function isExportAspectRatio(value: string): value is ExportAspectRatio {
-    return value === 'original' || value === '9:16-crop' || value === '9:16-blur' || value === '1:1-crop';
+    return (
+        value === 'original' ||
+        value === '9:16-crop' ||
+        value === '9:16-blur' ||
+        value === '1:1-crop' ||
+        value === 'dual-speaker' ||
+        value === 'dual-video'
+    );
 }
