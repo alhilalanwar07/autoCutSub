@@ -17,6 +17,8 @@
         data-export-srt-url="{{ route('projects.export.srt', $project) }}"
         data-export-vtt-url="{{ route('projects.export.vtt', $project) }}"
         data-export-txt-url="{{ route('projects.export.txt', $project) }}"
+        data-clips-url="{{ route('api.projects.clips.index', $project) }}"
+        data-discover-clips-url="{{ route('api.projects.clips.discover', $project) }}"
         data-flash-status="{{ session('status') ?? '' }}"
         class="nle-shell"
     >

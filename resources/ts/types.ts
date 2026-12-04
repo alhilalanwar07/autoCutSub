@@ -90,6 +90,8 @@ export interface EditorEndpoints {
     exportSrtUrl: string;
     exportVttUrl?: string;
     exportTxtUrl?: string;
+    clipsUrl?: string;
+    discoverClipsUrl?: string;
 }
 
 export interface SilenceAnalysisResult {

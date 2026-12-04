@@ -1,4 +1,5 @@
 import { ApiHttpError, ProjectApiClient } from '../api/projectApi';
+import { extractAudioEnergyPeaks } from '../audio/energyPeaks';
 import {
     decodeVideoAudio,
     detectSpeechSegments,
@@ -65,6 +66,7 @@ import { mergeClipperConfig } from '../workers/renderPipeline';
 import { WhisperWorkerClient } from '../workers/whisperClient';
 import { mergeAlpineSlices } from './slices/alpineSlices';
 import { createClipperShellSlice, type ClipperShellSliceFields } from './slices/clipperShellSlice';
+import { createClipSlice, type ClipSliceFields } from './slices/clipSlice';
 import { createExportSlice, type ExportSliceFields } from './slices/exportSlice';
 
 const AUTO_CUT_PRESETS: AutoCutPreset[] = [
@@ -136,7 +138,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
     return target.isContentEditable;
 }
 
-export interface EditorState extends ClipperShellSliceFields, ExportSliceFields {
+export interface EditorState extends ClipperShellSliceFields, ClipSliceFields, ExportSliceFields {
     project: ProjectPayload;
     presets: SavedStylePreset[];
     builtInPresets: BuiltInStyleTemplate[];
@@ -336,6 +338,8 @@ export function createEditorComponent(): EditorState {
         exportSrtUrl: rootEl?.dataset.exportSrtUrl ?? '',
         exportVttUrl: rootEl?.dataset.exportVttUrl ?? '',
         exportTxtUrl: rootEl?.dataset.exportTxtUrl ?? '',
+        clipsUrl: rootEl?.dataset.clipsUrl ?? '',
+        discoverClipsUrl: rootEl?.dataset.discoverClipsUrl ?? '',
     };
     const initialFlashStatus = rootEl?.dataset.flashStatus?.trim() ?? '';
 
@@ -413,7 +417,10 @@ export function createEditorComponent(): EditorState {
         }
     };
 
-    type CoreEditorFields = Omit<EditorState, keyof ClipperShellSliceFields | keyof ExportSliceFields>;
+    type CoreEditorFields = Omit<
+        EditorState,
+        keyof ClipperShellSliceFields | keyof ClipSliceFields | keyof ExportSliceFields
+    >;
 
     const coreState: CoreEditorFields & ThisType<EditorState> = {
         project: initialProject,
@@ -771,6 +778,18 @@ export function createEditorComponent(): EditorState {
                     return;
                 }
 
+                if (event.key.toLowerCase() === 'i' && this.hasActiveVideo) {
+                    event.preventDefault();
+                    this.setMarkIn();
+                    return;
+                }
+
+                if (event.key.toLowerCase() === 'o' && this.hasActiveVideo) {
+                    event.preventDefault();
+                    this.setMarkOut();
+                    return;
+                }
+
                 if (event.key === '[' && this.project.segments.length > 0) {
                     event.preventDefault();
                     this.jumpToAdjacentSegment(-1);
@@ -965,6 +984,9 @@ export function createEditorComponent(): EditorState {
             this.audioSampleRate = null;
             this.audioChannelData = null;
             this.waveformPeaks = null;
+            this.audioEnergyPeaks = [];
+            this.markInSeconds = null;
+            this.markOutSeconds = null;
             this.baseAnalysis = null;
             this.keptSilenceKeys = [];
             this.analysis = null;
@@ -980,6 +1002,7 @@ export function createEditorComponent(): EditorState {
                 this.audioSampleRate = decoded.sampleRate;
                 this.audioChannelData = decoded.channelData;
                 this.waveformPeaks = decoded.peaks;
+                this.audioEnergyPeaks = extractAudioEnergyPeaks(decoded.peaks, decoded.duration);
                 this.duration = decoded.duration;
                 this.project.source_duration_seconds = Number(decoded.duration.toFixed(3));
                 this.originalUrl = URL.createObjectURL(file);
@@ -2408,6 +2431,9 @@ export function createEditorComponent(): EditorState {
     return mergeAlpineSlices<EditorState>(
         coreState,
         createClipperShellSlice(),
+        createClipSlice(apiClient, (segments) => {
+            segmentHistory.push(segments);
+        }),
         createExportSlice(initialAspectRatio)
     );
 }

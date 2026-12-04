@@ -1,5 +1,7 @@
 import type {
+    AudioEnergyPeak,
     EditorEndpoints,
+    ProjectClipDto,
     ProjectPayload,
     SavedStylePreset,
     StylePreset,
@@ -151,5 +153,120 @@ export class ProjectApiClient {
         if (!res.ok) {
             throw new ApiHttpError(`Gagal menghapus preset (HTTP ${res.status}).`, res.status);
         }
+    }
+
+    async createClip(payload: {
+        title: string;
+        hook_text?: string | null;
+        start_seconds: number;
+        end_seconds: number;
+        viral_score?: number | null;
+        viral_reason?: string | null;
+    }): Promise<ProjectClipDto> {
+        if (!this.endpoints.clipsUrl) {
+            throw new Error('Endpoint klip belum tersedia.');
+        }
+
+        const res = await fetch(this.endpoints.clipsUrl, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': getCsrfToken(),
+                Accept: 'application/json',
+            },
+            body: JSON.stringify(payload),
+        });
+
+        if (!res.ok) {
+            const msg = await this.readErrorMessage(res, `Gagal menyimpan klip (HTTP ${res.status}).`);
+            throw new ApiHttpError(msg, res.status);
+        }
+
+        const json = (await res.json()) as { data: ProjectClipDto };
+        return json.data;
+    }
+
+    async updateClip(clipId: number, payload: Partial<ProjectClipDto>): Promise<ProjectClipDto> {
+        if (!this.endpoints.clipsUrl) {
+            throw new Error('Endpoint klip belum tersedia.');
+        }
+
+        const res = await fetch(`${this.endpoints.clipsUrl}/${clipId}`, {
+            method: 'PATCH',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': getCsrfToken(),
+                Accept: 'application/json',
+            },
+            body: JSON.stringify(payload),
+        });
+
+        if (!res.ok) {
+            const msg = await this.readErrorMessage(res, `Gagal memperbarui klip (HTTP ${res.status}).`);
+            throw new ApiHttpError(msg, res.status);
+        }
+
+        const json = (await res.json()) as { data: ProjectClipDto };
+        return json.data;
+    }
+
+    async deleteClip(clipId: number): Promise<void> {
+        if (!this.endpoints.clipsUrl) {
+            throw new Error('Endpoint klip belum tersedia.');
+        }
+
+        const res = await fetch(`${this.endpoints.clipsUrl}/${clipId}`, {
+            method: 'DELETE',
+            headers: {
+                'X-CSRF-TOKEN': getCsrfToken(),
+                Accept: 'application/json',
+            },
+        });
+
+        if (!res.ok) {
+            const msg = await this.readErrorMessage(res, `Gagal menghapus klip (HTTP ${res.status}).`);
+            throw new ApiHttpError(msg, res.status);
+        }
+    }
+
+    async discoverClips(payload: {
+        max_clips: number;
+        min_duration?: number;
+        max_duration?: number;
+        replace_existing?: boolean;
+        audio_peaks?: AudioEnergyPeak[];
+    }): Promise<{ model?: string; created: number; data: ProjectClipDto[] }> {
+        if (!this.endpoints.discoverClipsUrl) {
+            throw new Error('Endpoint AI Viral Finder belum tersedia.');
+        }
+
+        const res = await fetch(this.endpoints.discoverClipsUrl, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': getCsrfToken(),
+                Accept: 'application/json',
+            },
+            body: JSON.stringify(payload),
+        });
+
+        if (!res.ok) {
+            const msg = await this.readErrorMessage(res, `AI Viral Finder gagal (HTTP ${res.status}).`);
+            throw new ApiHttpError(msg, res.status);
+        }
+
+        return (await res.json()) as { model?: string; created: number; data: ProjectClipDto[] };
+    }
+
+    private async readErrorMessage(res: Response, fallback: string): Promise<string> {
+        try {
+            const body = (await res.json()) as { message?: string };
+            if (body?.message && body.message.trim() !== '') {
+                return body.message.trim();
+            }
+        } catch {
+            // ignore non-json error payloads
+        }
+        return fallback;
     }
 }

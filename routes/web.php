@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\ProjectApiController;
+use App\Http\Controllers\Api\ProjectClipController;
 use App\Http\Controllers\Api\StylePresetController;
 use App\Http\Controllers\Api\TranscribeController;
 use App\Http\Controllers\CoiAssetController;
@@ -59,6 +60,14 @@ Route::middleware('auth')->group(function () {
         Route::patch('/projects/{project}', [ProjectApiController::class, 'update'])->name('projects.update');
         Route::delete('/projects/{project}', [ProjectApiController::class, 'destroy'])->name('projects.destroy');
         Route::put('/projects/{project}/segments', [ProjectApiController::class, 'syncSegments'])->name('projects.segments.sync');
+
+        Route::get('/projects/{project}/clips', [ProjectClipController::class, 'index'])->name('projects.clips.index');
+        Route::post('/projects/{project}/clips', [ProjectClipController::class, 'store'])->name('projects.clips.store');
+        Route::post('/projects/{project}/clips/discover', [ProjectClipController::class, 'discover'])
+            ->middleware('throttle:clip_discover')
+            ->name('projects.clips.discover');
+        Route::patch('/projects/{project}/clips/{clip}', [ProjectClipController::class, 'update'])->name('projects.clips.update');
+        Route::delete('/projects/{project}/clips/{clip}', [ProjectClipController::class, 'destroy'])->name('projects.clips.destroy');
 
         Route::get('/style-presets', [StylePresetController::class, 'index'])->name('style-presets.index');
         Route::post('/style-presets', [StylePresetController::class, 'store'])->name('style-presets.store');

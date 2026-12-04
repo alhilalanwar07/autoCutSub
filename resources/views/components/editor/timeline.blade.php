@@ -32,6 +32,40 @@
                 Hapus Cue
             </button>
 
+            <button
+                type="button"
+                @click="setMarkIn()"
+                :disabled="!hasActiveVideo"
+                title="Tandai awal klip di playhead (I)"
+                class="inline-flex min-h-[28px] items-center rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-cyan-200 transition hover:bg-cyan-500/20 disabled:opacity-40"
+            >
+                In
+            </button>
+
+            <button
+                type="button"
+                @click="setMarkOut()"
+                :disabled="!hasActiveVideo"
+                title="Tandai akhir klip di playhead (O)"
+                class="inline-flex min-h-[28px] items-center rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-cyan-200 transition hover:bg-cyan-500/20 disabled:opacity-40"
+            >
+                Out
+            </button>
+
+            <span
+                x-show="hasValidClipRange"
+                x-cloak
+                class="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-cyan-200"
+            >
+                <span x-text="clipRangeDuration.toFixed(1) + 's'"></span>
+                <button
+                    type="button"
+                    @click="clearClipRange()"
+                    aria-label="Hapus tanda rentang klip"
+                    class="ml-0.5 text-cyan-300 hover:text-white"
+                >&times;</button>
+            </span>
+
             <div class="hidden items-center gap-1.5 pl-2 text-[11px] lg:flex">
                 <span
                     class="rounded bg-slate-800/90 px-2 py-0.5 text-slate-300"
@@ -184,6 +218,32 @@
                             </template>
                         </div>
                     </template>
+
+                    <!-- Audio Energy Peak Markers (Track A1) -->
+                    <template x-if="audioEnergyPeaks.length > 0">
+                        <div class="pointer-events-none absolute inset-x-0 top-0 z-10 h-3">
+                            <template x-for="(peak, pIdx) in audioEnergyPeaks" :key="'pk-' + pIdx">
+                                <span
+                                    class="absolute top-0.5 h-2 w-1.5 -translate-x-1/2 rounded-full bg-amber-400/90 shadow-sm"
+                                    :style="'left:' + energyPeakLeftPx(peak.time) + 'px'"
+                                    :title="'Puncak energi audio: ' + formatTime(peak.time)"
+                                ></span>
+                            </template>
+                        </div>
+                    </template>
+
+                    <!-- Bracket Rentang Mark In - Out (Track A1) -->
+                    <div
+                        x-show="hasValidClipRange"
+                        x-cloak
+                        :style="clipRangeStyle"
+                        class="pointer-events-none absolute inset-y-0 z-10 border-x-2 border-cyan-400 bg-cyan-400/10"
+                        aria-hidden="true"
+                    >
+                        <span class="rounded-br bg-cyan-500 px-1 py-0.5 font-mono text-[9px] font-bold text-slate-950">
+                            IN&ndash;OUT
+                        </span>
+                    </div>
 
                     <div
                         x-show="!hasActiveVideo && !isAnalyzingAudio"

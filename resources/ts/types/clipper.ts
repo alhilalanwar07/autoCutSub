@@ -76,6 +76,11 @@ export interface ProjectClipDto {
     status: ClipStatus;
 }
 
+export interface AudioEnergyPeak {
+    time: number;
+    energy: number;
+}
+
 export interface ProgressBarSpec {
     enabled: boolean;
     color: string;

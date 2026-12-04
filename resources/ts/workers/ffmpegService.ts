@@ -547,6 +547,102 @@ export class FfmpegService {
         }
     }
 
+    async fastTrimVideo(
+        videoBlob: Blob,
+        startSeconds: number,
+        endSeconds: number,
+        onProgress?: (pct: number) => void,
+        onStatus?: (message: string) => void
+    ): Promise<Blob> {
+        const start = Math.max(0, startSeconds);
+        const end = Math.max(start, endSeconds);
+        const duration = end - start;
+        if (duration <= 0.2) {
+            throw new Error('Rentang potong klip harus minimal 0.2 detik.');
+        }
+
+        await this.load(undefined, onStatus);
+        const ffmpeg = this.requireInstance();
+        const ext = videoBlob instanceof File ? this.extractExtension(videoBlob.name, 'mp4') : 'mp4';
+        const inputName = `trim_input.${ext}`;
+        const outputName = 'trim_output.mp4';
+        const tempFiles = [inputName, outputName];
+
+        const progressHandler = ({ progress }: { progress: number }) => {
+            onProgress?.(Math.min(99, Math.max(0, Math.round(progress * 100))));
+        };
+        ffmpeg.on('progress', progressHandler);
+
+        try {
+            onStatus?.('Menulis sumber video ke memori untuk pemotongan cepat...');
+            await ffmpeg.writeFile(inputName, new Uint8Array(await videoBlob.arrayBuffer()));
+
+            const startStr = start.toFixed(3);
+            const durStr = duration.toFixed(3);
+
+            onStatus?.('Memotong rentang klip secara instan (-c copy)...');
+            let exitCode = await ffmpeg.exec([
+                '-ss',
+                startStr,
+                '-i',
+                inputName,
+                '-t',
+                durStr,
+                '-c',
+                'copy',
+                '-avoid_negative_ts',
+                'make_zero',
+                '-movflags',
+                '+faststart',
+                outputName,
+            ]);
+
+            let data =
+                exitCode === 0
+                    ? await ffmpeg.readFile(outputName).catch(() => new Uint8Array(0))
+                    : new Uint8Array(0);
+            const byteLen = typeof data === 'string' ? data.length : data.byteLength;
+
+            if (exitCode !== 0 || byteLen < 1024) {
+                onStatus?.('Keyframes tidak sejajar, merender ulang rentang klip secara cepat...');
+                await ffmpeg.deleteFile(outputName).catch(() => undefined);
+                const hasAudio = await this.hasAudioStream(inputName);
+                const fallbackArgs = [
+                    '-ss',
+                    startStr,
+                    '-i',
+                    inputName,
+                    '-t',
+                    durStr,
+                    '-c:v',
+                    'libx264',
+                    '-preset',
+                    'ultrafast',
+                    '-crf',
+                    '22',
+                    '-pix_fmt',
+                    'yuv420p',
+                ];
+                if (hasAudio) {
+                    fallbackArgs.push('-c:a', 'aac', '-b:a', '128k');
+                }
+                fallbackArgs.push('-movflags', '+faststart', outputName);
+
+                exitCode = await ffmpeg.exec(fallbackArgs);
+                if (exitCode !== 0) {
+                    throw new Error(`FFmpeg gagal memotong rentang klip (kode ${exitCode}).`);
+                }
+                data = await ffmpeg.readFile(outputName);
+            }
+
+            onProgress?.(100);
+            return this.toBlob(data, 'video/mp4');
+        } finally {
+            ffmpeg.off('progress', progressHandler);
+            await this.cleanupFiles(ffmpeg, tempFiles);
+        }
+    }
+
     private requireInstance(): FFmpeg {
         if (!this.ffmpeg) {
             throw new Error('FFmpeg.wasm belum dimuat.');

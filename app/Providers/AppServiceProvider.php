@@ -34,5 +34,10 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute((int) config('autocutsub.transcribe.rate_limit_per_minute', 15))
                 ->by((string) ($request->user()?->id ?: $request->ip()));
         });
+
+        RateLimiter::for('clip_discover', function (Request $request) {
+            return Limit::perMinute((int) config('autocutsub.clip_discover.rate_limit_per_minute', 10))
+                ->by((string) ($request->user()?->id ?: $request->ip()));
+        });
     }
 }
