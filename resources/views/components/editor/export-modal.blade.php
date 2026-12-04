@@ -35,15 +35,38 @@
 
         <div class="mt-4 space-y-4 text-xs">
             <!-- Ringkasan Output -->
-            <div class="grid grid-cols-2 gap-2.5 rounded-xl border border-slate-800 bg-slate-950/75 p-3">
-                <div>
-                    <span class="block text-[10px] uppercase tracking-wider text-slate-400">Sumber Video</span>
-                    <span class="mt-0.5 block font-semibold text-white" x-text="cutBlob ? 'Hasil Auto Cut' : (hasActiveVideo ? 'Video Asli' : 'Belum dipilih')"></span>
+            <div class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/75 p-3">
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div>
+                        <span class="block text-[10px] uppercase tracking-wider text-slate-400">Sumber Video</span>
+                        <span class="mt-0.5 block font-semibold text-white" x-text="cutBlob ? 'Hasil Auto Cut' : (hasActiveVideo ? 'Video Asli' : 'Belum dipilih')"></span>
+                    </div>
+                    <div>
+                        <span class="block text-[10px] uppercase tracking-wider text-slate-400">Output Video &amp; Subtitle</span>
+                        <span class="mt-0.5 block font-semibold text-white" x-text="exportOutputLabel + ' • ' + project.segments.length + ' cue'"></span>
+                    </div>
                 </div>
-                <div>
-                    <span class="block text-[10px] uppercase tracking-wider text-slate-400">Output Video &amp; Subtitle</span>
-                    <span class="mt-0.5 block font-semibold text-white" x-text="exportOutputLabel + ' • ' + project.segments.length + ' cue'"></span>
+
+                <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2 text-[11px]">
+                    <span class="text-slate-300">
+                        Kecepatan: <strong class="font-mono text-indigo-300" x-text="activeClipperSpeed + 'x'"></strong>
+                        &bull; Estimasi: <strong class="font-mono text-white" x-text="formatTime(pacingSummary.finalDurationSeconds)"></strong>
+                    </span>
+                    <span
+                        x-show="pacingSummary.shortsBadge !== 'empty'"
+                        :class="pacingSummary.shortsBadge === 'shorts' ? 'bg-emerald-500/20 text-emerald-300' : (pacingSummary.shortsBadge === 'reels' ? 'bg-amber-500/20 text-amber-200' : 'bg-slate-800 text-slate-300')"
+                        class="rounded px-1.5 py-0.5 text-[10px] font-semibold"
+                        x-text="pacingSummary.shortsLabel"
+                    ></span>
                 </div>
+
+                <p
+                    x-show="hasPendingTextOrRazorCuts"
+                    x-cloak
+                    class="rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-200"
+                >
+                    Bagian teks yang dicoret &amp; potongan Razor (<span class="font-mono font-semibold" x-text="'-' + pacingSummary.removedDurationSeconds.toFixed(1) + 's'"></span>) akan otomatis dipotong saat Render Burn-in MP4.
+                </p>
             </div>
 
             <!-- Pengaturan Reframe, Kualitas & Normalisasi Audio -->

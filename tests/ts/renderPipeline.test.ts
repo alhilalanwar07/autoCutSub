@@ -243,4 +243,51 @@ describe('renderPipeline & Alpine slice composition', () => {
         expect(keyframeSpeedPlan.filterComplex).toContain('[0:v]setpts=PTS/1.250[v_timed]');
         expect(keyframeSpeedPlan.filterComplex).toContain("x='if(lt(t,8.000),0,1312)'");
     });
+
+    it('compileClipperRenderPlan menskalakan timestamp subtitle ASS dan drawtext sesuai speed video', () => {
+        const defaultStyle = BUILT_IN_STYLE_PRESETS[0].settings;
+        const segments = [{ sequence: 1, start_seconds: 0, end_seconds: 2.5, text: 'Halo cepat' }];
+
+        const assSpedPlan = compileClipperRenderPlan({
+            sourceWidth: 1280,
+            sourceHeight: 720,
+            durationSeconds: 10,
+            hasAudio: true,
+            supportsAss: true,
+            supportsLoudnorm: false,
+            segments,
+            style: defaultStyle,
+            exportOptions: {
+                quality: 'standard',
+                aspectRatio: 'original',
+                normalizeAudio: false,
+            },
+            clipperConfig: {
+                speed: 1.25,
+            },
+        });
+
+        expect(assSpedPlan.assContent).toContain('0:00:00.00,0:00:02.00');
+
+        const drawtextSpedPlan = compileClipperRenderPlan({
+            sourceWidth: 1280,
+            sourceHeight: 720,
+            durationSeconds: 10,
+            hasAudio: false,
+            supportsAss: false,
+            supportsLoudnorm: false,
+            segments,
+            style: defaultStyle,
+            exportOptions: {
+                quality: 'fast',
+                aspectRatio: 'original',
+                normalizeAudio: false,
+            },
+            clipperConfig: {
+                speed: 1.25,
+            },
+        });
+
+        expect(drawtextSpedPlan.filterComplex).toContain("enable='between(t,0.000,2.000)'");
+    });
 });

@@ -66,6 +66,43 @@
                 >&times;</button>
             </span>
 
+            <button
+                type="button"
+                @click="toggleRazorMode()"
+                :aria-pressed="razorMode ? 'true' : 'false'"
+                :class="razorMode
+                    ? 'border-rose-400 bg-rose-500/25 text-rose-100 shadow-sm'
+                    : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white'"
+                title="Mode Razor: klik Track A1 untuk membelah video (C)"
+                class="inline-flex min-h-[28px] items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold transition"
+            >
+                <span>&#9986; Razor</span>
+            </button>
+
+            <button
+                type="button"
+                @click="addRazorCutAt()"
+                :disabled="!hasActiveVideo"
+                title="Belah timeline di posisi playhead"
+                class="inline-flex min-h-[28px] items-center rounded-md border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-slate-200 transition hover:bg-slate-700 hover:text-white disabled:opacity-40"
+            >
+                Belah
+            </button>
+
+            <span
+                x-show="razorCutPoints.length > 0"
+                x-cloak
+                class="inline-flex items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-200"
+            >
+                <span x-text="razorCutPoints.length + ' cut'"></span>
+                <button
+                    type="button"
+                    @click="clearRazorCuts()"
+                    aria-label="Hapus semua titik potong Razor"
+                    class="ml-0.5 text-rose-300 hover:text-white"
+                >&times;</button>
+            </span>
+
             <div class="hidden items-center gap-1.5 pl-2 text-[11px] lg:flex">
                 <span
                     class="rounded bg-slate-800/90 px-2 py-0.5 text-slate-300"
@@ -191,7 +228,8 @@
                         id="editor-waveform-canvas"
                         @click="seekFromWaveform($event)"
                         aria-label="Waveform audio dan area potongan hening"
-                        class="nle-scrub-target block h-full w-full cursor-pointer"
+                        :class="razorMode ? 'cursor-crosshair' : 'cursor-pointer'"
+                        class="nle-scrub-target block h-full w-full"
                     ></canvas>
 
                     <!-- Selective Silence Keep/Cut Toggle Pills (Track A1) -->
@@ -262,6 +300,62 @@
                         </span>
                     </div>
 
+                    <!-- Sorotan Area Teks / Razor yang Dibuang (Track A1) -->
+                    <template x-if="combinedExclusionRanges.length > 0">
+                        <div class="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+                            <template x-for="(ex, exIdx) in combinedExclusionRanges" :key="'ex-' + exIdx">
+                                <div
+                                    :style="exclusionBlockStyle(ex)"
+                                    class="absolute inset-y-0 border-x border-rose-500/70 bg-rose-500/20"
+                                ></div>
+                            </template>
+                        </div>
+                    </template>
+
+                    <!-- Wilayah & Titik Potongan Razor (Track A1) -->
+                    <template x-if="razorRegions.length > 0">
+                        <div class="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+                            <template x-for="(reg, rIdx) in razorRegions" :key="'rz-' + rIdx">
+                                <div
+                                    x-show="razorRegionWidthPx(reg) >= 34"
+                                    :style="exclusionBlockStyle(reg)"
+                                    class="absolute inset-y-0 flex items-start justify-center pt-3.5"
+                                >
+                                    <button
+                                        type="button"
+                                        @pointerdown.stop
+                                        @click.stop="toggleRazorRegionExcluded(reg)"
+                                        :class="isRazorRegionExcluded(reg)
+                                            ? 'border-rose-400 bg-rose-600/90 text-white hover:bg-rose-500'
+                                            : 'border-slate-600 bg-slate-900/85 text-slate-200 hover:border-rose-400 hover:text-white'"
+                                        class="pointer-events-auto rounded border px-1.5 py-0.5 text-[9px] font-semibold leading-none shadow-sm transition"
+                                        x-text="isRazorRegionExcluded(reg) ? 'Dibuang' : 'Simpan'"
+                                    ></button>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+
+                    <template x-if="razorCutPoints.length > 0">
+                        <div class="pointer-events-none absolute inset-0 z-20">
+                            <template x-for="(pt, ptIdx) in razorCutPoints" :key="'rp-' + ptIdx">
+                                <div
+                                    :style="'left:' + razorPointLeftPx(pt) + 'px'"
+                                    class="absolute bottom-0 top-0 w-px border-l border-dashed border-rose-400"
+                                >
+                                    <button
+                                        type="button"
+                                        @pointerdown.stop
+                                        @click.stop="removeRazorCutPoint(pt)"
+                                        title="Hapus titik potong Razor ini"
+                                        aria-label="Hapus titik potong Razor"
+                                        class="pointer-events-auto -ml-2 mt-0.5 flex h-3.5 w-4 items-center justify-center rounded bg-rose-600 font-mono text-[9px] font-bold text-white shadow hover:bg-rose-500"
+                                    >&times;</button>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+
                     <div
                         x-show="!hasActiveVideo && !isAnalyzingAudio"
                         class="pointer-events-none absolute inset-0 flex items-center justify-center px-4 text-center"
@@ -308,11 +402,13 @@
                             :class="[
                                 selectedSegmentIndex === idx ? 'touch-none' : '',
                                 cueDragIndex === idx ? 'z-10 shadow-lg ring-1 ring-amber-400' : '',
-                                getSegmentIssue(idx)?.severity === 'error'
-                                    ? 'border-rose-500 bg-rose-950/75 text-rose-100'
-                                    : (selectedSegmentIndex === idx || (currentTime >= seg.start_seconds && currentTime <= seg.end_seconds)
-                                        ? 'border-indigo-400 bg-indigo-600/85 text-white shadow-sm'
-                                        : 'border-indigo-500/40 bg-indigo-950/80 text-indigo-100 hover:border-indigo-400 hover:bg-indigo-900/80')
+                                isSegmentExcluded(idx)
+                                    ? 'line-through opacity-55 border-rose-500/70 bg-rose-950/60 text-rose-200'
+                                    : (getSegmentIssue(idx)?.severity === 'error'
+                                        ? 'border-rose-500 bg-rose-950/75 text-rose-100'
+                                        : (selectedSegmentIndex === idx || (currentTime >= seg.start_seconds && currentTime <= seg.end_seconds)
+                                            ? 'border-indigo-400 bg-indigo-600/85 text-white shadow-sm'
+                                            : 'border-indigo-500/40 bg-indigo-950/80 text-indigo-100 hover:border-indigo-400 hover:bg-indigo-900/80'))
                             ]"
                             class="group absolute bottom-1 top-1 flex items-stretch overflow-hidden rounded border transition"
                         >

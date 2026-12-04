@@ -69,6 +69,7 @@ import { createClipperShellSlice, type ClipperShellSliceFields } from './slices/
 import { createClipSlice, type ClipSliceFields } from './slices/clipSlice';
 import { createExportSlice, type ExportSliceFields } from './slices/exportSlice';
 import { createReframeSlice, type ReframeSliceFields } from './slices/reframeSlice';
+import { createTextCutSlice, type TextCutSliceFields } from './slices/textCutSlice';
 
 const AUTO_CUT_PRESETS: AutoCutPreset[] = [
     {
@@ -140,7 +141,12 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 export interface EditorState
-    extends ClipperShellSliceFields, ClipSliceFields, ExportSliceFields, ReframeSliceFields {
+    extends
+        ClipperShellSliceFields,
+        ClipSliceFields,
+        ExportSliceFields,
+        ReframeSliceFields,
+        TextCutSliceFields {
     project: ProjectPayload;
     presets: SavedStylePreset[];
     builtInPresets: BuiltInStyleTemplate[];
@@ -425,6 +431,7 @@ export function createEditorComponent(): EditorState {
         | keyof ClipSliceFields
         | keyof ExportSliceFields
         | keyof ReframeSliceFields
+        | keyof TextCutSliceFields
     >;
 
     const coreState: CoreEditorFields & ThisType<EditorState> = {
@@ -520,8 +527,11 @@ export function createEditorComponent(): EditorState {
         get activeSubtitleText(): string {
             const t = this.currentTime;
             const cue = this.project.segments.find(
-                (seg) =>
-                    t >= Number(seg.start_seconds) && t <= Number(seg.end_seconds) && seg.text.trim() !== ''
+                (seg, idx) =>
+                    !this.isSegmentExcluded(idx) &&
+                    t >= Number(seg.start_seconds) &&
+                    t <= Number(seg.end_seconds) &&
+                    seg.text.trim() !== ''
             );
             if (!cue) {
                 return '';
@@ -540,8 +550,11 @@ export function createEditorComponent(): EditorState {
         get activeSubtitleLines(): Array<Array<{ text: string; isActive: boolean; key: string }>> {
             const t = this.currentTime;
             const cue = this.project.segments.find(
-                (seg) =>
-                    t >= Number(seg.start_seconds) && t <= Number(seg.end_seconds) && seg.text.trim() !== ''
+                (seg, idx) =>
+                    !this.isSegmentExcluded(idx) &&
+                    t >= Number(seg.start_seconds) &&
+                    t <= Number(seg.end_seconds) &&
+                    seg.text.trim() !== ''
             );
             if (!cue) {
                 return [];
@@ -803,6 +816,12 @@ export function createEditorComponent(): EditorState {
                     return;
                 }
 
+                if (event.key.toLowerCase() === 'c' && !isMod && this.hasActiveVideo) {
+                    event.preventDefault();
+                    this.toggleRazorMode();
+                    return;
+                }
+
                 if (event.key === '[' && this.project.segments.length > 0) {
                     event.preventDefault();
                     this.jumpToAdjacentSegment(-1);
@@ -1001,6 +1020,7 @@ export function createEditorComponent(): EditorState {
             this.audioEnergyPeaks = [];
             this.markInSeconds = null;
             this.markOutSeconds = null;
+            this.resetAllTextAndRazorCuts();
             this.baseAnalysis = null;
             this.keptSilenceKeys = [];
             this.analysis = null;
@@ -1084,6 +1104,9 @@ export function createEditorComponent(): EditorState {
             if (videoEl.clientHeight > 0) {
                 this.videoRenderHeight = videoEl.clientHeight;
             }
+            if (this.checkLiveSkipDuringPlayback(videoEl)) {
+                return;
+            }
 
             if (this.timelineZoom > 1 && !this.isScrubbingTimeline) {
                 const scroller = document.getElementById('editor-timeline-scroll');
@@ -1112,6 +1135,7 @@ export function createEditorComponent(): EditorState {
                     return;
                 }
                 this.currentTime = videoEl.currentTime || 0;
+                this.checkLiveSkipDuringPlayback(videoEl);
                 playbackRafId = window.requestAnimationFrame(tick);
             };
             playbackRafId = window.requestAnimationFrame(tick);
@@ -1523,6 +1547,9 @@ export function createEditorComponent(): EditorState {
                 videoEl.currentTime = targetTime;
             }
             this.currentTime = targetTime;
+            if (this.razorMode) {
+                this.addRazorCutAt(targetTime);
+            }
             this.syncCompanionVideos(true);
             this.scheduleWaveformRedraw();
         },
@@ -1666,6 +1693,7 @@ export function createEditorComponent(): EditorState {
                 this.cutUrl = URL.createObjectURL(resultBlob);
                 this.previewMode = 'cut';
                 this.cutSkipped = false;
+                this.resetAllTextAndRazorCuts();
                 this.project.cut_settings.enabled = true;
                 this.project.cut_duration_seconds = this.analysis.keptDuration;
                 this.project.status = 'cut_ready';
@@ -1955,6 +1983,7 @@ export function createEditorComponent(): EditorState {
                 return;
             }
             this.project.segments = previous;
+            this.clearExcludedSegmentSelections();
             lastFocusedSegmentsJson = '';
             this.historyVersion += 1;
             this.scheduleSyncSegments();
@@ -1967,6 +1996,7 @@ export function createEditorComponent(): EditorState {
                 return;
             }
             this.project.segments = next;
+            this.clearExcludedSegmentSelections();
             lastFocusedSegmentsJson = '';
             this.historyVersion += 1;
             this.scheduleSyncSegments();
@@ -2007,6 +2037,7 @@ export function createEditorComponent(): EditorState {
                 text: 'Teks subtitle baru',
             });
             this.project.segments.sort((a, b) => Number(a.start_seconds) - Number(b.start_seconds));
+            this.clearExcludedSegmentSelections();
             this.project.segments.forEach((seg, idx) => {
                 seg.sequence = idx + 1;
                 if (
@@ -2030,6 +2061,7 @@ export function createEditorComponent(): EditorState {
             this.historyVersion += 1;
 
             this.project.segments.splice(index, 1);
+            this.clearExcludedSegmentSelections();
             this.project.segments.forEach((seg, idx) => {
                 seg.sequence = idx + 1;
             });
@@ -2050,6 +2082,7 @@ export function createEditorComponent(): EditorState {
             this.historyVersion += 1;
 
             this.project.segments = splitSegment(this.project.segments, index);
+            this.clearExcludedSegmentSelections();
             this.selectedSegmentIndex = index;
             lastFocusedSegmentsJson = '';
             this.scheduleSyncSegments();
@@ -2082,6 +2115,7 @@ export function createEditorComponent(): EditorState {
             this.historyVersion += 1;
 
             this.project.segments = mergeAdjacentSegments(this.project.segments, index);
+            this.clearExcludedSegmentSelections();
             this.selectedSegmentIndex = index;
             lastFocusedSegmentsJson = '';
             this.scheduleSyncSegments();
@@ -2093,6 +2127,7 @@ export function createEditorComponent(): EditorState {
             this.historyVersion += 1;
 
             this.project.segments.sort((a, b) => Number(a.start_seconds) - Number(b.start_seconds));
+            this.clearExcludedSegmentSelections();
             this.project.segments.forEach((seg, idx) => {
                 seg.sequence = idx + 1;
             });
@@ -2138,6 +2173,7 @@ export function createEditorComponent(): EditorState {
             this.historyVersion += 1;
 
             this.project.segments = smartRebreakSegments(this.project.segments, mode);
+            this.clearExcludedSegmentSelections();
             this.selectedSegmentIndex = null;
             lastFocusedSegmentsJson = '';
             this.scheduleSyncSegments();
@@ -2235,6 +2271,7 @@ export function createEditorComponent(): EditorState {
                 segmentHistory.push(this.project.segments);
                 this.historyVersion += 1;
                 this.project.segments = parsed;
+                this.clearExcludedSegmentSelections();
                 this.project.transcription_source = 'manual';
                 this.selectedSegmentIndex = 0;
                 lastFocusedSegmentsJson = '';
@@ -2461,6 +2498,9 @@ export function createEditorComponent(): EditorState {
             segmentHistory.push(segments);
         }),
         createReframeSlice(),
+        createTextCutSlice((segments) => {
+            segmentHistory.push(segments);
+        }),
         createExportSlice(initialAspectRatio)
     );
 }

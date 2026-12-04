@@ -317,6 +317,80 @@
         Terdapat <span class="font-bold" x-text="invalidSegmentCount"></span> cue bermasalah. Periksa waktu atau teks di bawah.
     </div>
 
+    <!-- Panel Ringkasan Text-Based Cut, Razor & Live Skip -->
+    <div
+        x-show="hasPendingTextOrRazorCuts || isApplyingTextCut"
+        x-cloak
+        class="mt-2.5 shrink-0 space-y-2 rounded-xl border border-rose-500/40 bg-rose-950/20 p-2.5 text-xs"
+    >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+                <span class="font-semibold text-rose-200">
+                    Potongan Teks/Razor (<span x-text="excludedSegmentCount + excludedRazorCount"></span>)
+                </span>
+                <span
+                    class="rounded bg-rose-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-200"
+                    x-text="'-' + pacingSummary.removedDurationSeconds.toFixed(1) + 's'"
+                ></span>
+                <span
+                    class="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-200"
+                    x-text="'Jadi ' + formatTime(pacingSummary.finalDurationSeconds)"
+                ></span>
+                <span
+                    x-show="pacingSummary.shortsBadge !== 'empty'"
+                    :class="pacingSummary.shortsBadge === 'shorts'
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : (pacingSummary.shortsBadge === 'reels'
+                            ? 'bg-amber-500/20 text-amber-200'
+                            : 'bg-slate-800 text-slate-300')"
+                    class="rounded px-1.5 py-0.5 text-[10px] font-semibold"
+                    x-text="pacingSummary.shortsLabel"
+                ></span>
+            </div>
+
+            <label class="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-200">
+                <input
+                    id="segment-live-skip-toggle"
+                    name="live_skip_enabled"
+                    type="checkbox"
+                    x-model="liveSkipEnabled"
+                    class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 text-rose-500 focus:ring-rose-500"
+                >
+                <span>Live Skip</span>
+            </label>
+        </div>
+
+        <div x-show="isApplyingTextCut" x-cloak class="space-y-1">
+            <div class="flex justify-between text-[11px] text-rose-200">
+                <span x-text="textCutStatus || 'Memotong video...'"></span>
+                <span class="font-mono font-semibold" x-text="textCutProgress + '%'"></span>
+            </div>
+            <div class="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                <div class="h-full bg-rose-500 transition-all" :style="'width:' + textCutProgress + '%'"></div>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+            <button
+                type="button"
+                @click="applyTextAndRazorCut()"
+                :disabled="isApplyingTextCut || !hasActiveVideo || combinedKeepRanges.length === 0"
+                class="inline-flex min-h-[32px] flex-1 items-center justify-center rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+                <span x-show="!isApplyingTextCut">Terapkan ke Video</span>
+                <span x-show="isApplyingTextCut" x-text="'Memotong ' + textCutProgress + '%'"></span>
+            </button>
+            <button
+                type="button"
+                @click="resetAllTextAndRazorCuts()"
+                :disabled="isApplyingTextCut"
+                class="inline-flex min-h-[32px] items-center justify-center rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
+            >
+                Reset
+            </button>
+        </div>
+    </div>
+
     <div id="editor-segments-mount" class="mt-2.5 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
         <template x-if="project.segments.length === 0">
             <div class="rounded-xl border border-dashed border-slate-800 px-4 py-8 text-center">
@@ -331,21 +405,32 @@
             <div
                 :id="'segment-card-' + idx"
                 :class="[
-                    getSegmentIssue(idx)?.severity === 'error'
-                        ? 'border-rose-500/60 bg-rose-950/20'
-                        : (selectedSegmentIndex === idx || (currentTime >= seg.start_seconds && currentTime <= seg.end_seconds)
-                            ? 'border-indigo-500 bg-indigo-950/30'
-                            : 'border-slate-800 bg-slate-950/80')
+                    isSegmentExcluded(idx)
+                        ? 'border-rose-500/50 bg-rose-950/25 opacity-80'
+                        : (getSegmentIssue(idx)?.severity === 'error'
+                            ? 'border-rose-500/60 bg-rose-950/20'
+                            : (selectedSegmentIndex === idx || (currentTime >= seg.start_seconds && currentTime <= seg.end_seconds)
+                                ? 'border-indigo-500 bg-indigo-950/30'
+                                : 'border-slate-800 bg-slate-950/80'))
                 ]"
                 class="space-y-2 rounded-xl border p-2.5 text-xs transition"
             >
                 <div class="flex flex-wrap items-center justify-between gap-1.5">
-                    <button
-                        type="button"
-                        @click="selectedSegmentIndex = idx; seekToSegment(seg)"
-                        class="inline-flex min-h-[30px] items-center rounded bg-slate-800 px-2 py-0.5 font-mono text-[11px] font-semibold text-indigo-300 hover:bg-slate-700 sm:min-h-[24px]"
-                        x-text="'#' + (idx + 1)"
-                    ></button>
+                    <div class="flex items-center gap-1">
+                        <button
+                            type="button"
+                            @click="selectedSegmentIndex = idx; seekToSegment(seg)"
+                            class="inline-flex min-h-[30px] items-center rounded bg-slate-800 px-2 py-0.5 font-mono text-[11px] font-semibold text-indigo-300 hover:bg-slate-700 sm:min-h-[24px]"
+                            x-text="'#' + (idx + 1)"
+                        ></button>
+                        <span
+                            x-show="isSegmentExcluded(idx)"
+                            x-cloak
+                            class="rounded bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-rose-200"
+                        >
+                            Dibuang
+                        </span>
+                    </div>
 
                     <div class="flex flex-wrap items-center gap-1">
                         <label :for="'seg-start-' + idx" class="sr-only" x-text="'Waktu mulai segmen ' + (idx + 1)"></label>
@@ -397,6 +482,17 @@
 
                         <button
                             type="button"
+                            @click="toggleSegmentExcluded(idx)"
+                            :class="isSegmentExcluded(idx)
+                                ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                                : 'border-rose-500/40 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20'"
+                            :title="isSegmentExcluded(idx) ? 'Pulihkan segmen video ini' : 'Buang bagian ucapan ini dari video'"
+                            class="inline-flex min-h-[30px] items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold transition sm:min-h-[24px]"
+                            x-text="isSegmentExcluded(idx) ? 'Pulihkan' : 'Buang Video'"
+                        ></button>
+
+                        <button
+                            type="button"
                             @click="removeSegment(idx)"
                             aria-label="Hapus segmen"
                             class="inline-flex min-h-[30px] items-center rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300 hover:bg-rose-500/30 sm:min-h-[24px]"
@@ -416,7 +512,8 @@
                         @focus="captureSegmentSnapshot(); selectedSegmentIndex = idx"
                         @input="scheduleSyncSegments()"
                         :aria-invalid="getSegmentIssue(idx)?.severity === 'error' ? 'true' : 'false'"
-                        class="block w-full rounded-lg border-slate-700 bg-slate-900 text-xs text-slate-100 focus:border-indigo-500 focus:ring-indigo-500"
+                        :class="isSegmentExcluded(idx) ? 'line-through text-slate-400' : 'text-slate-100'"
+                        class="block w-full rounded-lg border-slate-700 bg-slate-900 text-xs focus:border-indigo-500 focus:ring-indigo-500"
                     ></textarea>
                 </div>
 

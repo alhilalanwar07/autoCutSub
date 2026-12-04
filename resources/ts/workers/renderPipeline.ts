@@ -1,5 +1,6 @@
 import { buildReframeTransformGraph, normalizeReframeConfig } from '../reframe/reframeMath';
 import { buildAssContent, buildDrawtextFilterScript } from '../subtitles/assBuilder';
+import { scaleSegmentsForSpeed } from '../subtitles/textCutMapper';
 import type {
     ClipperConfig,
     ClipperRenderSpec,
@@ -222,13 +223,14 @@ export function compileClipperRenderPlan(spec: ClipperRenderSpec): CompiledRende
 
     let assContent: string | null = null;
     let textFiles: Array<{ filename: string; content: string }> = [];
+    const timedSegments = scaleSegmentsForSpeed(spec.segments, speedMultiplier);
 
     if (spec.supportsAss) {
-        assContent = buildAssContent(spec.segments, spec.style, profile.width, profile.height);
+        assContent = buildAssContent(timedSegments, spec.style, profile.width, profile.height);
         filterStages.push(`[${subInputPad}]ass=subs.ass:fontsdir=/fonts[outv]`);
     } else {
         const drawtext = buildDrawtextFilterScript(
-            spec.segments,
+            timedSegments,
             spec.style,
             profile.width,
             profile.height,

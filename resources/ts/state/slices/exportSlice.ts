@@ -1,8 +1,14 @@
 import { buildAssContent } from '../../subtitles/assBuilder';
 import { buildSrt, buildVtt } from '../../subtitles/srtClient';
+import {
+    remapKeyframesAfterCut,
+    remapSegmentsAfterCut,
+    scaleSegmentsForSpeed,
+} from '../../subtitles/textCutMapper';
 import type { ExportAspectRatio, ExportQualityPreset } from '../../types';
 import { resolveExportProfile } from '../../workers/exportOptions';
 import { ffmpegService } from '../../workers/ffmpegService';
+import { mergeClipperConfig } from '../../workers/renderPipeline';
 import type { EditorState } from '../editorStore';
 import { slugifyTitle, triggerBlobDownload } from './alpineSlices';
 
@@ -103,8 +109,16 @@ export function createExportSlice(
                 aspectRatio: this.activeReframeMode,
                 normalizeAudio: this.exportNormalizeAudio,
             });
+            const effectiveSegments = this.hasPendingTextOrRazorCuts
+                ? remapSegmentsAfterCut(
+                      this.project.segments,
+                      this.combinedKeepRanges,
+                      this.activeClipperSpeed
+                  )
+                : scaleSegmentsForSpeed(this.project.segments, this.activeClipperSpeed);
+
             const assContent = buildAssContent(
-                this.project.segments,
+                effectiveSegments,
                 this.project.style_preset,
                 profile.width,
                 profile.height
@@ -152,6 +166,14 @@ export function createExportSlice(
                 return;
             }
 
+            if (this.hasPendingTextOrRazorCuts && this.combinedKeepRanges.length === 0) {
+                this.pushToast(
+                    'error',
+                    'Minimal satu bagian video harus dipertahankan sebelum ekspor burn-in MP4.'
+                );
+                return;
+            }
+
             await this.syncSegmentsNow();
             this.isBurning = true;
             this.burnStatus = 'Menyiapkan engine FFmpeg.wasm...';
@@ -165,23 +187,69 @@ export function createExportSlice(
             const profile = resolveExportProfile(this.videoWidth, this.videoHeight, exportOptions);
 
             try {
+                let activeBlob: Blob = targetBlob;
+                let segmentsForBurn = this.project.segments;
+                let clipperForBurn = this.project.clipper_config;
+                let burnDurationSeconds = this.effectiveTimelineDuration;
+                let burnProgressOffset = 0;
+
+                if (this.hasPendingTextOrRazorCuts) {
+                    const keepRanges = this.combinedKeepRanges;
+                    const keptDur = keepRanges.reduce((acc, r) => acc + Math.max(0, r.end - r.start), 0);
+                    const srcFile =
+                        targetBlob instanceof File
+                            ? targetBlob
+                            : new File([targetBlob], 'burn-source.mp4', { type: 'video/mp4' });
+
+                    this.burnStatus = 'Menerapkan potongan Teks & Razor sebelum burn-in...';
+                    activeBlob = await ffmpegService.cutVideo(
+                        srcFile,
+                        keepRanges,
+                        this.effectiveTimelineDuration,
+                        (pct) => {
+                            this.burnProgress = Math.max(5, Math.round(pct * 0.4));
+                        },
+                        (status) => {
+                            this.burnStatus = status;
+                        }
+                    );
+
+                    segmentsForBurn = remapSegmentsAfterCut(this.project.segments, keepRanges, 1.0);
+                    const remappedKeyframes = remapKeyframesAfterCut(
+                        this.activeReframe.keyframes,
+                        keepRanges
+                    );
+                    const mergedCfg = mergeClipperConfig(this.project.clipper_config);
+                    clipperForBurn = mergeClipperConfig(mergedCfg, {
+                        reframe: {
+                            ...mergedCfg.reframe,
+                            keyframes: remappedKeyframes,
+                        },
+                    });
+                    burnDurationSeconds = keptDur;
+                    burnProgressOffset = 40;
+                }
+
                 const outputBlob = await ffmpegService.burnSubtitles(
-                    targetBlob,
-                    this.project.segments,
+                    activeBlob,
+                    segmentsForBurn,
                     this.project.style_preset,
                     {
                         width: this.videoWidth,
                         height: this.videoHeight,
-                        durationSeconds: this.effectiveTimelineDuration,
+                        durationSeconds: burnDurationSeconds,
                     },
                     (pct) => {
-                        this.burnProgress = pct;
+                        this.burnProgress =
+                            burnProgressOffset > 0
+                                ? Math.min(100, Math.round(burnProgressOffset + pct * 0.6))
+                                : pct;
                     },
                     (status) => {
                         this.burnStatus = status;
                     },
                     exportOptions,
-                    this.project.clipper_config,
+                    clipperForBurn,
                     this.secondaryVideoFile,
                     this.secondaryVideoFile
                         ? { width: this.secondaryVideoWidth, height: this.secondaryVideoHeight }

@@ -33,6 +33,7 @@ export function createClipperShellSlice(): ClipperShellSliceFields & ThisType<Ed
             this.project.clipper_config = mergeClipperConfig(current, {
                 speed: safeSpeed,
             });
+            this.setPlaybackRate(safeSpeed);
             this.scheduleSaveProject();
         },
 
