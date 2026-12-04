@@ -102,6 +102,23 @@
         </div>
     </div>
 
+    <div
+        x-show="keptSilenceCount > 0"
+        x-cloak
+        class="flex items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+    >
+        <span>
+            <strong x-text="keptSilenceCount"></strong> jeda hening dipertahankan
+        </span>
+        <button
+            type="button"
+            @click="resetSilenceOverrides()"
+            class="shrink-0 rounded-md border border-amber-400/40 bg-amber-500/20 px-2 py-1 text-[11px] font-semibold text-amber-100 transition hover:bg-amber-500/35"
+        >
+            Reset Pengecualian
+        </button>
+    </div>
+
     <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
         <button
             type="button"

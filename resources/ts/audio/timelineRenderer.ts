@@ -154,7 +154,8 @@ export function drawTimelineWaveform(
     duration: number,
     speechSegments: TimeRange[],
     silenceSegments: TimeRange[],
-    totalWidthPx: number
+    totalWidthPx: number,
+    keptSilenceSegments: TimeRange[] = []
 ): void {
     const cssHeight = Math.max(48, Math.floor(canvas.clientHeight || 72));
     const prepared = prepareScaledCanvas(canvas, totalWidthPx, cssHeight);
@@ -172,20 +173,25 @@ export function drawTimelineWaveform(
 
     const safeDuration = Math.max(0, duration);
 
-    // Gambar region hening yang akan dipotong Auto Cut
-    if (safeDuration > 0 && silenceSegments.length > 0) {
-        ctx.fillStyle = 'rgba(244, 63, 94, 0.13)';
-        for (const range of silenceSegments) {
+    const drawSilenceOverlay = (ranges: TimeRange[], fillColor: string, borderColor: string): void => {
+        if (safeDuration <= 0 || ranges.length === 0) {
+            return;
+        }
+        for (const range of ranges) {
             const x1 = Math.max(0, (range.start / safeDuration) * width);
             const x2 = Math.min(width, (range.end / safeDuration) * width);
             const regionW = Math.max(1, x2 - x1);
+            ctx.fillStyle = fillColor;
             ctx.fillRect(x1, 0, regionW, height);
 
-            ctx.fillStyle = 'rgba(244, 63, 94, 0.5)';
+            ctx.fillStyle = borderColor;
             ctx.fillRect(x1, 0, regionW, 2);
-            ctx.fillStyle = 'rgba(244, 63, 94, 0.13)';
         }
-    }
+    };
+
+    // Gambar region hening yang akan dipotong Auto Cut (merah) dan yang dipertahankan (amber)
+    drawSilenceOverlay(silenceSegments, 'rgba(244, 63, 94, 0.13)', 'rgba(244, 63, 94, 0.5)');
+    drawSilenceOverlay(keptSilenceSegments, 'rgba(245, 158, 11, 0.14)', '#F59E0B');
 
     // Center axis
     ctx.fillStyle = 'rgba(148, 163, 184, 0.18)';

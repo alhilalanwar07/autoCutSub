@@ -41,6 +41,16 @@
 
             <button
                 type="button"
+                @click="showTimeShift = !showTimeShift"
+                :aria-expanded="showTimeShift ? 'true' : 'false'"
+                :class="showTimeShift ? 'border-amber-500/60 bg-amber-500/15 text-amber-200' : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'"
+                class="inline-flex min-h-[34px] items-center rounded-lg border px-2 py-1 text-[11px] font-semibold transition sm:min-h-[28px]"
+            >
+                Geser
+            </button>
+
+            <button
+                type="button"
                 @click="sortSegments()"
                 class="inline-flex min-h-[34px] items-center rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] font-semibold text-slate-200 transition hover:bg-slate-700 sm:min-h-[28px]"
             >
@@ -78,6 +88,80 @@
             </button>
         </div>
         <span class="text-[11px] text-slate-300" x-text="saveStatusText"></span>
+    </div>
+
+    <!-- Panel Geser Waktu Massal -->
+    <div
+        x-show="showTimeShift"
+        x-cloak
+        class="border-b border-slate-800 bg-slate-900/90 px-3 py-2.5 sm:px-4"
+    >
+        <div class="mb-2 flex items-center justify-between">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+                Geser Semua Subtitle
+            </span>
+            <button
+                type="button"
+                @click="showTimeShift = false"
+                class="text-[11px] text-slate-400 transition hover:text-white"
+            >
+                Tutup
+            </button>
+        </div>
+
+        <div class="mb-2 grid grid-cols-4 gap-1.5">
+            <button
+                type="button"
+                @click="applyBulkTimeShift(-0.5)"
+                class="rounded-md border border-slate-700 bg-slate-800 py-1 text-[11px] font-semibold text-slate-200 transition hover:border-amber-500/50 hover:text-white"
+            >
+                -0.5s
+            </button>
+            <button
+                type="button"
+                @click="applyBulkTimeShift(-0.1)"
+                class="rounded-md border border-slate-700 bg-slate-800 py-1 text-[11px] font-semibold text-slate-200 transition hover:border-amber-500/50 hover:text-white"
+            >
+                -0.1s
+            </button>
+            <button
+                type="button"
+                @click="applyBulkTimeShift(0.1)"
+                class="rounded-md border border-slate-700 bg-slate-800 py-1 text-[11px] font-semibold text-slate-200 transition hover:border-amber-500/50 hover:text-white"
+            >
+                +0.1s
+            </button>
+            <button
+                type="button"
+                @click="applyBulkTimeShift(0.5)"
+                class="rounded-md border border-slate-700 bg-slate-800 py-1 text-[11px] font-semibold text-slate-200 transition hover:border-amber-500/50 hover:text-white"
+            >
+                +0.5s
+            </button>
+        </div>
+
+        <div class="flex items-end gap-2">
+            <div class="flex-1">
+                <label for="segment-offset-seconds" class="mb-1 block text-[11px] text-slate-400">
+                    Offset kustom (detik)
+                </label>
+                <input
+                    id="segment-offset-seconds"
+                    name="offset_seconds"
+                    type="number"
+                    step="0.05"
+                    x-model.number="timeShiftSeconds"
+                    class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-amber-500 focus:outline-none"
+                />
+            </div>
+            <button
+                type="button"
+                @click="applyBulkTimeShift()"
+                class="inline-flex min-h-[32px] shrink-0 items-center rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-500"
+            >
+                Terapkan
+            </button>
+        </div>
     </div>
 
     <!-- Panel Cari & Ganti Massal -->

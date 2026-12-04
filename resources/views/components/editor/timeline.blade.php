@@ -46,11 +46,32 @@
                     class="rounded bg-indigo-500/15 px-2 py-0.5 font-semibold text-indigo-300"
                     x-text="'Hemat ' + (analysis ? analysis.savedPercent : 0) + '%'"
                 ></span>
+                <span
+                    x-show="cueDragReadout"
+                    x-text="cueDragReadout"
+                    class="rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200"
+                ></span>
             </div>
         </div>
 
-        <!-- Timeline Zoom -->
+        <!-- Timeline Zoom & Snap -->
         <div class="flex shrink-0 items-center gap-1">
+            <button
+                type="button"
+                @click="snapEnabled = !snapEnabled"
+                :aria-pressed="snapEnabled ? 'true' : 'false'"
+                :class="snapEnabled
+                    ? 'border-amber-500/50 bg-amber-500/20 text-amber-200'
+                    : 'border-slate-700 bg-slate-800 text-slate-400 hover:text-white'"
+                class="inline-flex min-h-[28px] items-center gap-1 rounded-md border px-2 text-[11px] font-semibold transition"
+                title="Aktifkan/nonaktifkan Magnetic Snap saat geser subtitle"
+            >
+                <span
+                    class="h-1.5 w-1.5 rounded-full"
+                    :class="snapEnabled ? 'bg-amber-400' : 'bg-slate-500'"
+                ></span>
+                <span>Snap</span>
+            </button>
             <button
                 type="button"
                 @click="zoomOutTimeline()"
@@ -139,6 +160,31 @@
                         class="nle-scrub-target block h-full w-full cursor-pointer"
                     ></canvas>
 
+                    <!-- Selective Silence Keep/Cut Toggle Pills (Track A1) -->
+                    <template x-if="baseAnalysis && baseAnalysis.silenceSegments.length > 0">
+                        <div class="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+                            <template x-for="(sil, sIdx) in baseAnalysis.silenceSegments" :key="'sil-' + sIdx">
+                                <div
+                                    x-show="silenceBlockWidthPx(sil) >= 26"
+                                    :style="silenceBlockStyle(sil)"
+                                    class="absolute bottom-0 top-0 flex items-end justify-center pb-1"
+                                >
+                                    <button
+                                        type="button"
+                                        @pointerdown.stop
+                                        @click.stop="toggleSilenceRegion(sil)"
+                                        :class="isSilenceKept(sil)
+                                            ? 'border-amber-400/70 bg-amber-500/85 text-slate-950 hover:bg-amber-400'
+                                            : 'border-rose-400/50 bg-rose-950/85 text-rose-200 hover:bg-rose-800/90'"
+                                        class="pointer-events-auto rounded border px-1 py-0.5 text-[9px] font-semibold leading-none shadow-sm transition"
+                                        :title="isSilenceKept(sil) ? 'Klik untuk potong hening ini' : 'Klik untuk mempertahankan bagian hening ini'"
+                                        x-text="isSilenceKept(sil) ? 'Pertahankan' : 'Potong'"
+                                    ></button>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+
                     <div
                         x-show="!hasActiveVideo && !isAnalyzingAudio"
                         class="pointer-events-none absolute inset-0 flex items-center justify-center px-4 text-center"
@@ -176,25 +222,57 @@
                     </template>
 
                     <template x-for="(seg, idx) in project.segments" :key="'tl-' + idx">
-                        <button
-                            type="button"
-                            @pointerdown.stop
-                            @click.stop="selectSegmentFromTimeline(idx)"
+                        <div
                             :style="segmentBlockStyle(seg)"
+                            @pointerdown.stop
+                            @pointermove="moveCueDrag($event)"
+                            @pointerup="endCueDrag($event)"
+                            @pointercancel="endCueDrag($event)"
                             :class="[
+                                selectedSegmentIndex === idx ? 'touch-none' : '',
+                                cueDragIndex === idx ? 'z-10 shadow-lg ring-1 ring-amber-400' : '',
                                 getSegmentIssue(idx)?.severity === 'error'
                                     ? 'border-rose-500 bg-rose-950/75 text-rose-100'
                                     : (selectedSegmentIndex === idx || (currentTime >= seg.start_seconds && currentTime <= seg.end_seconds)
                                         ? 'border-indigo-400 bg-indigo-600/85 text-white shadow-sm'
                                         : 'border-indigo-500/40 bg-indigo-950/80 text-indigo-100 hover:border-indigo-400 hover:bg-indigo-900/80')
                             ]"
-                            class="absolute bottom-1 top-1 flex items-center overflow-hidden rounded border px-1.5 text-left text-[10px] font-medium transition sm:text-[11px]"
-                            :title="'#' + (idx + 1) + ': ' + seg.text"
+                            class="group absolute bottom-1 top-1 flex items-stretch overflow-hidden rounded border transition"
                         >
-                            <span class="truncate" x-text="(idx + 1) + '. ' + seg.text"></span>
-                        </button>
+                            <button
+                                type="button"
+                                @pointerdown.stop="startCueDrag($event, idx, 'resize-start')"
+                                aria-label="Geser awal waktu subtitle"
+                                title="Drag kiri/kanan untuk trim awal subtitle"
+                                class="w-1.5 shrink-0 touch-none cursor-ew-resize bg-white/10 opacity-75 transition hover:bg-amber-400/80 sm:w-2"
+                            ></button>
+                            <button
+                                type="button"
+                                @pointerdown.stop="startCueDrag($event, idx, 'move')"
+                                @click.stop="handleCueClick(idx)"
+                                class="min-w-0 flex-1 cursor-grab truncate px-1 text-left text-[10px] font-medium active:cursor-grabbing sm:px-1.5 sm:text-[11px]"
+                                :title="'#' + (idx + 1) + ': ' + seg.text + ' (drag untuk geser)'"
+                            >
+                                <span x-text="(idx + 1) + '. ' + seg.text"></span>
+                            </button>
+                            <button
+                                type="button"
+                                @pointerdown.stop="startCueDrag($event, idx, 'resize-end')"
+                                aria-label="Geser akhir waktu subtitle"
+                                title="Drag kiri/kanan untuk trim akhir subtitle"
+                                class="w-1.5 shrink-0 touch-none cursor-ew-resize bg-white/10 opacity-75 transition hover:bg-amber-400/80 sm:w-2"
+                            ></button>
+                        </div>
                     </template>
                 </div>
+
+                <!-- Magnetic Snap Guide -->
+                <div
+                    x-show="isDraggingCue && snapIndicatorLeftPx !== null"
+                    class="pointer-events-none absolute bottom-0 top-0 z-20 w-px border-l border-dashed border-amber-400"
+                    :style="'left:' + (snapIndicatorLeftPx ?? 0) + 'px'"
+                    aria-hidden="true"
+                ></div>
 
                 <!-- Vertical Playhead -->
                 <div

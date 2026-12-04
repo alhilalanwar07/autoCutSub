@@ -21,6 +21,13 @@ import {
 import { SegmentHistory, validateSegment } from '../subtitles/segmentHistory';
 import { buildSrt, formatDisplayTime, normalizeFontFamily } from '../subtitles/srtClient';
 import { mergeAdjacentSegments, parseSrt, replaceInSegments, splitSegment } from '../subtitles/srtParser';
+import {
+    buildEffectiveSpeechSegments,
+    computeDraggedSegmentTimes,
+    shiftSegmentsTime,
+    silenceRangeKey,
+    type CueDragMode,
+} from '../subtitles/timelineEditing';
 import type {
     AutoCutPreset,
     BuiltInStyleTemplate,
@@ -35,6 +42,7 @@ import type {
     SegmentValidationIssue,
     SilenceAnalysisResult,
     SubtitleSegment,
+    TimeRange,
     TimelineMetrics,
     ToastAction,
     ToastItem,
@@ -153,10 +161,17 @@ export interface EditorState {
     timelineZoom: number;
     timelineViewportWidth: number;
     isScrubbingTimeline: boolean;
+    snapEnabled: boolean;
+    isDraggingCue: boolean;
+    cueDragIndex: number | null;
+    cueDragMode: CueDragMode | null;
+    snapIndicatorLeftPx: number | null;
     selectedSegmentIndex: number | null;
     audioSampleRate: number | null;
     audioChannelData: Float32Array | null;
     waveformPeaks: Float32Array | null;
+    baseAnalysis: SilenceAnalysisResult | null;
+    keptSilenceKeys: string[];
     analysis: SilenceAnalysisResult | null;
     isAnalyzingAudio: boolean;
     isCutting: boolean;
@@ -181,6 +196,8 @@ export interface EditorState {
     findQuery: string;
     replaceQuery: string;
     findCaseSensitive: boolean;
+    showTimeShift: boolean;
+    timeShiftSeconds: number;
     showShortcutsModal: boolean;
     showExportModal: boolean;
     historyVersion: number;
@@ -199,6 +216,9 @@ export interface EditorState {
     readonly timelineMetrics: TimelineMetrics;
     readonly timelineTotalWidthPx: number;
     readonly playheadLeftPx: number;
+    readonly keptSilenceRanges: TimeRange[];
+    readonly keptSilenceCount: number;
+    readonly cueDragReadout: string;
     readonly isLeftAreaVisible: boolean;
     readonly isRightAreaVisible: boolean;
     readonly showSegmentsTabContent: boolean;
@@ -241,11 +261,21 @@ export interface EditorState {
     startTimelineScrub(event: PointerEvent): void;
     moveTimelineScrub(event: PointerEvent): void;
     endTimelineScrub(event: PointerEvent): void;
+    startCueDrag(event: PointerEvent, index: number, mode: CueDragMode): void;
+    moveCueDrag(event: PointerEvent): void;
+    endCueDrag(event: PointerEvent): void;
+    handleCueClick(index: number): void;
     selectSegmentFromTimeline(index: number): void;
     redrawWaveform(): void;
     scheduleWaveformRedraw(): void;
     seekFromWaveform(event: MouseEvent): void;
     reanalyzeSilence(): void;
+    recomputeEffectiveAnalysis(): void;
+    isSilenceKept(range: TimeRange): boolean;
+    silenceBlockWidthPx(range: TimeRange): number;
+    silenceBlockStyle(range: TimeRange): Record<string, string>;
+    toggleSilenceRegion(range: TimeRange): void;
+    resetSilenceOverrides(): void;
     applyAutoCutPreset(preset: AutoCutPreset): void;
     toggleFfmpegMode(): void;
     runAutoCut(): Promise<void>;
@@ -264,6 +294,7 @@ export interface EditorState {
     splitActiveSegmentAtPlayhead(): void;
     mergeSegmentWithNext(index: number): void;
     sortSegments(): void;
+    applyBulkTimeShift(explicitOffset?: number): void;
     jumpToAdjacentSegment(direction: -1 | 1): void;
     applyFindReplace(): void;
     handleSrtImport(event: Event): Promise<void>;
@@ -344,6 +375,13 @@ export function createEditorComponent(): EditorState {
     let resizeListener: (() => void) | null = null;
     let keydownListener: ((event: KeyboardEvent) => void) | null = null;
     let unloadListener: (() => void) | null = null;
+    let cueDragStartClientX = 0;
+    let cueDragInitialStart = 0;
+    let cueDragInitialEnd = 0;
+    let cueDragThresholdPassed = false;
+    let cueDragTargets: number[] = [];
+    let cueDragPointerTarget: HTMLElement | null = null;
+    let suppressNextCueClick = false;
 
     return {
         project: initialProject,
@@ -376,10 +414,17 @@ export function createEditorComponent(): EditorState {
         timelineZoom: 1,
         timelineViewportWidth: 640,
         isScrubbingTimeline: false,
+        snapEnabled: true,
+        isDraggingCue: false,
+        cueDragIndex: null,
+        cueDragMode: null,
+        snapIndicatorLeftPx: null,
         selectedSegmentIndex: null,
         audioSampleRate: null,
         audioChannelData: null,
         waveformPeaks: null,
+        baseAnalysis: null,
+        keptSilenceKeys: [],
         analysis: null,
         isAnalyzingAudio: false,
         isCutting: false,
@@ -404,6 +449,8 @@ export function createEditorComponent(): EditorState {
         findQuery: '',
         replaceQuery: '',
         findCaseSensitive: false,
+        showTimeShift: false,
+        timeShiftSeconds: 0.25,
         showShortcutsModal: false,
         showExportModal: false,
         historyVersion: 0,
@@ -493,6 +540,30 @@ export function createEditorComponent(): EditorState {
 
         get playheadLeftPx(): number {
             return timeToX(this.currentTime, this.timelineMetrics);
+        },
+
+        get keptSilenceRanges(): TimeRange[] {
+            if (!this.baseAnalysis || this.keptSilenceKeys.length === 0) {
+                return [];
+            }
+            const keptSet = new Set(this.keptSilenceKeys);
+            return this.baseAnalysis.silenceSegments.filter((range) => keptSet.has(silenceRangeKey(range)));
+        },
+
+        get keptSilenceCount(): number {
+            return this.keptSilenceRanges.length;
+        },
+
+        get cueDragReadout(): string {
+            if (!this.isDraggingCue || this.cueDragIndex === null) {
+                return '';
+            }
+            const seg = this.project.segments[this.cueDragIndex];
+            if (!seg) {
+                return '';
+            }
+            const snapTag = this.snapIndicatorLeftPx !== null ? ' · Snap' : '';
+            return `#${this.cueDragIndex + 1} ${formatDisplayTime(Number(seg.start_seconds))} - ${formatDisplayTime(Number(seg.end_seconds))}${snapTag}`;
         },
 
         get isLeftAreaVisible(): boolean {
@@ -805,6 +876,8 @@ export function createEditorComponent(): EditorState {
             this.audioSampleRate = null;
             this.audioChannelData = null;
             this.waveformPeaks = null;
+            this.baseAnalysis = null;
+            this.keptSilenceKeys = [];
             this.analysis = null;
             this.cutSkipped = !this.project.cut_settings.enabled;
             this.fallbackNotice = '';
@@ -1097,6 +1170,131 @@ export function createEditorComponent(): EditorState {
             }
         },
 
+        startCueDrag(event: PointerEvent, index: number, mode: CueDragMode): void {
+            if (event.button !== 0 && event.pointerType === 'mouse') {
+                return;
+            }
+            const seg = this.project.segments[index];
+            if (!seg) {
+                return;
+            }
+
+            cueDragStartClientX = event.clientX;
+            cueDragInitialStart = Number(seg.start_seconds) || 0;
+            cueDragInitialEnd = Number(seg.end_seconds) || cueDragInitialStart + 0.2;
+            cueDragThresholdPassed = false;
+            cueDragPointerTarget = (event.currentTarget as HTMLElement | null) ?? null;
+
+            const targets: number[] = [0, this.currentTime];
+            if (this.effectiveTimelineDuration > 0) {
+                targets.push(this.effectiveTimelineDuration);
+            }
+            this.project.segments.forEach((other, idx) => {
+                if (idx !== index) {
+                    targets.push(Number(other.start_seconds) || 0, Number(other.end_seconds) || 0);
+                }
+            });
+            for (const speech of this.analysis?.speechSegments ?? []) {
+                targets.push(speech.start, speech.end);
+            }
+            cueDragTargets = targets;
+
+            this.isDraggingCue = true;
+            this.cueDragIndex = index;
+            this.cueDragMode = mode;
+            this.snapIndicatorLeftPx = null;
+
+            if (cueDragPointerTarget && typeof cueDragPointerTarget.setPointerCapture === 'function') {
+                try {
+                    cueDragPointerTarget.setPointerCapture(event.pointerId);
+                } catch {
+                    // ignore if pointer capture is unsupported
+                }
+            }
+        },
+
+        moveCueDrag(event: PointerEvent): void {
+            if (!this.isDraggingCue || this.cueDragIndex === null || !this.cueDragMode) {
+                return;
+            }
+            const seg = this.project.segments[this.cueDragIndex];
+            if (!seg) {
+                return;
+            }
+
+            const deltaPx = event.clientX - cueDragStartClientX;
+            if (!cueDragThresholdPassed && Math.abs(deltaPx) < 4) {
+                return;
+            }
+
+            if (!cueDragThresholdPassed) {
+                cueDragThresholdPassed = true;
+                segmentHistory.push(this.project.segments);
+                this.historyVersion += 1;
+                this.selectedSegmentIndex = this.cueDragIndex;
+            }
+
+            const metrics = this.timelineMetrics;
+            const pps = Math.max(1, metrics.pixelsPerSecond);
+            const deltaSeconds = deltaPx / pps;
+            const snapThresholdSeconds = Math.min(0.45, Math.max(0.06, 10 / pps));
+
+            const next = computeDraggedSegmentTimes({
+                mode: this.cueDragMode,
+                initialStart: cueDragInitialStart,
+                initialEnd: cueDragInitialEnd,
+                deltaSeconds,
+                duration: this.effectiveTimelineDuration,
+                snapEnabled: this.snapEnabled,
+                snapThresholdSeconds,
+                snapTargets: cueDragTargets,
+            });
+
+            seg.start_seconds = next.start_seconds;
+            seg.end_seconds = next.end_seconds;
+            this.snapIndicatorLeftPx = next.snappedTo !== null ? timeToX(next.snappedTo, metrics) : null;
+        },
+
+        endCueDrag(event: PointerEvent): void {
+            if (!this.isDraggingCue) {
+                return;
+            }
+
+            const didMove = cueDragThresholdPassed;
+            if (cueDragPointerTarget && typeof cueDragPointerTarget.releasePointerCapture === 'function') {
+                try {
+                    cueDragPointerTarget.releasePointerCapture(event.pointerId);
+                } catch {
+                    // ignore if already released
+                }
+            }
+
+            cueDragPointerTarget = null;
+            cueDragThresholdPassed = false;
+            cueDragTargets = [];
+
+            this.isDraggingCue = false;
+            this.cueDragIndex = null;
+            this.cueDragMode = null;
+            this.snapIndicatorLeftPx = null;
+
+            if (didMove) {
+                suppressNextCueClick = true;
+                window.setTimeout(() => {
+                    suppressNextCueClick = false;
+                }, 120);
+                lastFocusedSegmentsJson = '';
+                this.scheduleSyncSegments();
+            }
+        },
+
+        handleCueClick(index: number): void {
+            if (suppressNextCueClick) {
+                return;
+            }
+            this.selectSegmentFromTimeline(index);
+        },
+
         selectSegmentFromTimeline(index: number): void {
             const seg = this.project.segments[index];
             if (!seg) {
@@ -1134,7 +1332,8 @@ export function createEditorComponent(): EditorState {
                     metrics.duration,
                     this.analysis?.speechSegments ?? [],
                     this.analysis?.silenceSegments ?? [],
-                    metrics.totalWidthPx
+                    metrics.totalWidthPx,
+                    this.keptSilenceRanges
                 );
             }
         },
@@ -1171,15 +1370,81 @@ export function createEditorComponent(): EditorState {
             if (!this.audioChannelData || !this.audioSampleRate || this.duration <= 0) {
                 return;
             }
-            this.analysis = detectSpeechSegments(
+            this.baseAnalysis = detectSpeechSegments(
                 this.audioChannelData,
                 this.audioSampleRate,
                 this.duration,
                 this.project.cut_settings
             );
+            const validKeys = new Set(
+                this.baseAnalysis.silenceSegments.map((range) => silenceRangeKey(range))
+            );
+            this.keptSilenceKeys = this.keptSilenceKeys.filter((key) => validKeys.has(key));
+            this.recomputeEffectiveAnalysis();
+        },
+
+        recomputeEffectiveAnalysis(): void {
+            if (!this.baseAnalysis) {
+                this.analysis = null;
+                this.project.cut_segments = [];
+                return;
+            }
+            this.analysis = buildEffectiveSpeechSegments(this.baseAnalysis, this.keptSilenceKeys);
             this.project.cut_segments = this.analysis.speechSegments;
             this.scheduleWaveformRedraw();
             this.scheduleSaveProject();
+        },
+
+        isSilenceKept(range: TimeRange): boolean {
+            return this.keptSilenceKeys.includes(silenceRangeKey(range));
+        },
+
+        silenceBlockWidthPx(range: TimeRange): number {
+            const metrics = this.timelineMetrics;
+            if (metrics.duration <= 0) {
+                return 0;
+            }
+            return Math.max(0, timeToX(range.end, metrics) - timeToX(range.start, metrics));
+        },
+
+        silenceBlockStyle(range: TimeRange): Record<string, string> {
+            const metrics = this.timelineMetrics;
+            if (metrics.duration <= 0) {
+                return { left: '0px', width: '0px' };
+            }
+            const left = timeToX(range.start, metrics);
+            const right = timeToX(range.end, metrics);
+            return {
+                left: `${Math.round(left)}px`,
+                width: `${Math.max(1, Math.round(right - left))}px`,
+            };
+        },
+
+        toggleSilenceRegion(range: TimeRange): void {
+            if (!this.baseAnalysis) {
+                return;
+            }
+            const key = silenceRangeKey(range);
+            const alreadyKept = this.keptSilenceKeys.includes(key);
+            this.keptSilenceKeys = alreadyKept
+                ? this.keptSilenceKeys.filter((item) => item !== key)
+                : [...this.keptSilenceKeys, key];
+            this.recomputeEffectiveAnalysis();
+            this.pushToast(
+                'info',
+                alreadyKept
+                    ? `Hening ${this.formatTime(range.start)} kembali ditandai untuk dipotong.`
+                    : `Hening ${this.formatTime(range.start)} dipertahankan (tidak dipotong).`
+            );
+        },
+
+        resetSilenceOverrides(): void {
+            if (this.keptSilenceKeys.length === 0) {
+                return;
+            }
+            this.keptSilenceKeys = [];
+            this.recomputeEffectiveAnalysis();
+            this.pushToast('info', 'Semua pengecualian Auto Cut dikembalikan ke default.');
         },
 
         applyAutoCutPreset(preset: AutoCutPreset): void {
@@ -1671,6 +1936,34 @@ export function createEditorComponent(): EditorState {
             });
             lastFocusedSegmentsJson = '';
             this.scheduleSyncSegments();
+        },
+
+        applyBulkTimeShift(explicitOffset?: number): void {
+            if (this.project.segments.length === 0) {
+                this.pushToast('warning', 'Belum ada segmen subtitle untuk digeser.');
+                return;
+            }
+            const offset =
+                typeof explicitOffset === 'number' && Number.isFinite(explicitOffset)
+                    ? explicitOffset
+                    : Number(this.timeShiftSeconds);
+            if (!Number.isFinite(offset) || offset === 0) {
+                this.pushToast('warning', 'Masukkan nilai geser waktu selain 0 detik.');
+                return;
+            }
+
+            segmentHistory.push(this.project.segments);
+            this.historyVersion += 1;
+
+            const maxDur = this.effectiveTimelineDuration > 0 ? this.effectiveTimelineDuration : undefined;
+            this.project.segments = shiftSegmentsTime(this.project.segments, offset, maxDur);
+            lastFocusedSegmentsJson = '';
+            this.scheduleSyncSegments();
+            const sign = offset > 0 ? '+' : '';
+            this.pushToast(
+                'success',
+                `Semua ${this.project.segments.length} segmen digeser ${sign}${offset.toFixed(2)} detik.`
+            );
         },
 
         jumpToAdjacentSegment(direction: -1 | 1): void {

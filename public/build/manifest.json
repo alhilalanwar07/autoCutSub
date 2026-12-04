@@ -1,6 +1,6 @@
 {
   "resources/css/app.css": {
-    "file": "assets/app-7mKgjhzr.css",
+    "file": "assets/app-Dxz66wNw.css",
     "src": "resources/css/app.css",
     "isEntry": true,
     "name": "app",
@@ -15,7 +15,7 @@
     "isEntry": true
   },
   "resources/ts/editor.ts": {
-    "file": "assets/editor-C30qnsD2.js",
+    "file": "assets/editor-IcyGbotK.js",
     "name": "editor",
     "src": "resources/ts/editor.ts",
     "isEntry": true
