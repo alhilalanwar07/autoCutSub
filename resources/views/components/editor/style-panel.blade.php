@@ -53,12 +53,16 @@
             <select
                 id="style-font-family"
                 name="font_family"
-                x-model="project.style_preset.fontFamily"
-                @change="scheduleSaveProject()"
+                :value="project.style_preset.fontFamily"
+                @change="selectFontFamily($event.target.value)"
                 class="mt-1 block min-h-[36px] w-full rounded-lg border-slate-700 bg-slate-950 text-xs text-slate-100"
             >
                 <option value="Poppins">Poppins</option>
                 <option value="Lato">Lato</option>
+                <option value="Montserrat">Montserrat ExtraBold</option>
+                <option value="Anton">Anton (Viral Impact)</option>
+                <option value="BebasNeue">Bebas Neue</option>
+                <option value="CustomFont" x-show="customFontFile || isCustomFontSelected" x-text="customFontFilename ? 'Kustom: ' + customFontFilename : 'Font Kustom (unggah ulang)'"></option>
             </select>
         </div>
 
@@ -72,7 +76,7 @@
                         type="radio"
                         value="top"
                         x-model="project.style_preset.position"
-                        @change="scheduleSaveProject()"
+                        @change="setSubtitlePositionY(null)"
                         class="peer sr-only"
                     >
                     <label
@@ -89,7 +93,7 @@
                         type="radio"
                         value="middle"
                         x-model="project.style_preset.position"
-                        @change="scheduleSaveProject()"
+                        @change="setSubtitlePositionY(null)"
                         class="peer sr-only"
                     >
                     <label
@@ -106,7 +110,7 @@
                         type="radio"
                         value="bottom"
                         x-model="project.style_preset.position"
-                        @change="scheduleSaveProject()"
+                        @change="setSubtitlePositionY(null)"
                         class="peer sr-only"
                     >
                     <label
@@ -247,6 +251,97 @@
                 class="h-4 w-4 rounded border-slate-700 bg-slate-950 text-indigo-500"
             >
             <label for="style-uppercase" class="cursor-pointer">Huruf Kapital</label>
+        </div>
+    </div>
+
+    <!-- Pro Typography: Font Kustom, Drop Shadow, Pop/Bounce & Posisi Bebas -->
+    <div class="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/75 p-3 text-xs">
+        <span class="block text-[11px] font-semibold uppercase tracking-wide text-slate-300">Pro Typography</span>
+
+        <div class="flex items-center gap-2">
+            <label
+                for="style-custom-font-input"
+                class="inline-flex min-h-[32px] flex-1 cursor-pointer items-center justify-center rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition hover:border-indigo-400 hover:text-white"
+            >
+                <span x-text="customFontFile ? 'Ganti Font .TTF Kustom' : '+ Unggah Font .TTF Kustom'"></span>
+                <input
+                    id="style-custom-font-input"
+                    name="custom_font_file"
+                    type="file"
+                    accept=".ttf,.otf,font/ttf,font/otf"
+                    class="sr-only"
+                    @change="handleCustomFontInput($event)"
+                >
+            </label>
+            <button
+                type="button"
+                x-show="customFontFile"
+                x-cloak
+                @click="clearCustomFont()"
+                class="min-h-[32px] rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 text-[10px] font-semibold text-rose-200 hover:bg-rose-500/20"
+            >
+                Hapus
+            </button>
+        </div>
+
+        <p
+            x-show="customFontMissing"
+            x-cloak
+            role="alert"
+            class="rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200"
+        >
+            Proyek ini memakai font kustom. Unggah ulang berkas .TTF agar tampilan &amp; ekspor sesuai (sementara memakai Poppins).
+        </p>
+
+        <div>
+            <label for="style-shadow-depth" class="flex justify-between text-[11px] font-semibold text-slate-300">
+                <span>Drop Shadow</span>
+                <span class="font-mono text-indigo-300" x-text="(project.style_preset.shadowDepth || 0) + 'px'"></span>
+            </label>
+            <input
+                id="style-shadow-depth"
+                name="shadow_depth"
+                type="range"
+                min="0"
+                max="8"
+                step="1"
+                :value="project.style_preset.shadowDepth || 0"
+                @input="setSubtitleShadow($event.target.value)"
+                class="nle-slider mt-1 w-full accent-indigo-500"
+            >
+        </div>
+
+        <div class="inline-flex min-h-[30px] items-center gap-2 text-slate-200">
+            <input
+                id="style-pop-animation"
+                name="pop_animation"
+                type="checkbox"
+                :checked="Boolean(project.style_preset.popAnimation)"
+                @change="setSubtitlePop($event.target.checked)"
+                class="h-4 w-4 rounded border-slate-700 bg-slate-950 text-indigo-500"
+            >
+            <label for="style-pop-animation" class="cursor-pointer">Animasi Pop / Bounce saat cue muncul</label>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 rounded-lg bg-slate-900/90 px-2.5 py-1.5">
+            <span class="text-[11px] text-slate-300">
+                Seret subtitle di Monitor untuk posisi bebas
+                <span
+                    x-show="subtitleHasCustomPosition"
+                    x-cloak
+                    class="ml-1 font-mono text-indigo-300"
+                    x-text="'(' + project.style_preset.positionY + '%)'"
+                ></span>
+            </span>
+            <button
+                type="button"
+                x-show="subtitleHasCustomPosition"
+                x-cloak
+                @click="resetSubtitlePosition()"
+                class="shrink-0 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-200 hover:bg-slate-700"
+            >
+                Reset Posisi
+            </button>
         </div>
     </div>
 

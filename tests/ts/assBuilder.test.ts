@@ -140,4 +140,60 @@ describe('assBuilder', () => {
             'Dialogue: 0,0:00:01.00,0:00:01.50,Default,,0,0,0,,{\\c&H002A170F\\3c&H0015CCFA\\4c&H0015CCFA\\bord6\\fscx106\\fscy106}Teks{\\r} Pop'
         );
     });
+
+    it('menerapkan posisi vertikal bebas (\\an5\\pos) dan animasi Pop/Bounce pada cue biasa', () => {
+        const ass = buildAssContent(
+            [{ sequence: 1, start_seconds: 1, end_seconds: 2, text: 'Halo' }],
+            { ...baseStyle, positionY: 80, popAnimation: true },
+            1080,
+            1920
+        );
+
+        expect(ass).toContain(
+            'Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\an5\\pos(540,1536)\\fscx72\\fscy72\\t(0,90,\\fscx112\\fscy112)\\t(90,170,\\fscx100\\fscy100)}Halo'
+        );
+
+        const plain = buildAssContent(
+            [{ sequence: 1, start_seconds: 1, end_seconds: 2, text: 'Halo' }],
+            baseStyle,
+            1080,
+            1920
+        );
+        expect(plain).toContain('Default,,0,0,0,,Halo');
+        expect(plain).not.toContain('\\pos(');
+    });
+
+    it('menerapkan pop hanya pada kata pertama karaoke dan drop shadow ASS/drawtext', () => {
+        const ass = buildAssContent(
+            [
+                {
+                    sequence: 1,
+                    start_seconds: 0,
+                    end_seconds: 1,
+                    text: 'Ayo gas',
+                    words: [
+                        { word: 'Ayo', start: 0, end: 0.5 },
+                        { word: 'gas', start: 0.5, end: 1 },
+                    ],
+                },
+            ],
+            { ...baseStyle, highlightMode: 'word-color', popAnimation: true, shadowDepth: 4 },
+            1080,
+            1920
+        );
+
+        expect(ass).toContain(',3,4,4,2,32,32,48,1');
+        const dialogues = ass.split('\n').filter((l) => l.startsWith('Dialogue:'));
+        expect(dialogues[0]).toContain('{\\fscx72\\fscy72');
+        expect(dialogues[1]).not.toContain('\\fscx72');
+
+        const { filterScript } = buildDrawtextFilterScript(
+            sampleSegments,
+            { ...baseStyle, positionY: 50, shadowDepth: 3 },
+            1280,
+            720
+        );
+        expect(filterScript).toContain('y=h*0.5000-text_h/2');
+        expect(filterScript).toContain('shadowx=3:shadowy=3:shadowcolor=black@0.6');
+    });
 });

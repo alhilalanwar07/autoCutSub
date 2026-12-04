@@ -10,6 +10,14 @@
         ></span>
     </div>
 
+    <div
+        x-show="memoryGuardNotice"
+        x-cloak
+        role="alert"
+        class="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-200"
+        x-text="memoryGuardNotice"
+    ></div>
+
     <!-- Rentang Mark In / Out + Fast Trim -->
     <div class="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/75 p-3 text-xs">
         <div class="flex items-center justify-between">

@@ -1,8 +1,6 @@
 import type { SubtitleSegment } from '../types';
 
-export function normalizeFontFamily(fontFamily: string): 'Poppins' | 'Lato' {
-    return fontFamily.trim().toLowerCase() === 'lato' ? 'Lato' : 'Poppins';
-}
+export { normalizeFontFamily } from './fontCatalog';
 
 function formatTimestampParts(seconds: number): [string, string, string, string] {
     const totalMs = Math.round(Math.max(0, seconds) * 1000);

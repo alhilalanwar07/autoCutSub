@@ -270,6 +270,7 @@ export function createExportSlice(
                         hookOverlayPng,
                         watermarkOverlayPng,
                         bgmAudioBlob: this.bgmFile,
+                        customFontBlob: this.customFontFile,
                     }
                 );
 

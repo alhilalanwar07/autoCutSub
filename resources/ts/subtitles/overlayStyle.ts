@@ -1,4 +1,5 @@
 import type { BuiltInStyleTemplate, StylePreset, SubtitlePosition } from '../types';
+import { isSingleWeightFont } from './fontCatalog';
 import { normalizeFontFamily } from './srtClient';
 
 export function hexToRgba(hex: string, opacity: number): string {
@@ -24,23 +25,30 @@ export function computeOverlayStyle(
     const scaledMarginPx = Math.max(8, Math.round(style.marginV * scale));
     const stroke = Math.max(0, Math.round(style.outlineWidth * Math.max(0.6, scale * 1.4)));
     const outlineHex = style.outlineColor || '#000000';
-    const textShadow =
+    const strokeShadow =
         stroke > 0
             ? `${stroke}px ${stroke}px 0 ${outlineHex}, -${stroke}px ${stroke}px 0 ${outlineHex}, ${stroke}px -${stroke}px 0 ${outlineHex}, -${stroke}px -${stroke}px 0 ${outlineHex}`
-            : 'none';
+            : '';
+    const depth = Math.min(8, Math.max(0, Number(style.shadowDepth ?? 0)));
+    const dropShadow =
+        depth > 0
+            ? `0 ${Math.max(1, Math.round(depth * scale * 1.6))}px ${Math.max(2, Math.round(depth * scale * 3))}px rgba(0, 0, 0, 0.7)`
+            : '';
+    const freePosition = typeof style.positionY === 'number' && Number.isFinite(style.positionY);
+    const textShadow = [strokeShadow, dropShadow].filter(Boolean).join(', ') || 'none';
 
     return {
         fontFamily: `'${normalizeFontFamily(style.fontFamily)}', sans-serif`,
         fontSize: `${scaledFontPx}px`,
-        fontWeight: style.bold ? '700' : '400',
+        fontWeight: style.bold && !isSingleWeightFont(style.fontFamily) ? '700' : '400',
         color: style.primaryColor || '#FFFFFF',
         backgroundColor: hexToRgba(
             style.backgroundColor || '#000000',
             Number(style.backgroundOpacity ?? 0.45)
         ),
         textShadow,
-        marginTop: style.position === 'top' ? `${scaledMarginPx}px` : '0px',
-        marginBottom: style.position === 'bottom' ? `${scaledMarginPx}px` : '0px',
+        marginTop: !freePosition && style.position === 'top' ? `${scaledMarginPx}px` : '0px',
+        marginBottom: !freePosition && style.position === 'bottom' ? `${scaledMarginPx}px` : '0px',
     };
 }
 

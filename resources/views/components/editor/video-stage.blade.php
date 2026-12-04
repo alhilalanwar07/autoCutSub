@@ -251,6 +251,14 @@
                     x-text="reframeHudReadout"
                 ></div>
 
+                <!-- Badge HUD Posisi Vertikal Subtitle saat Diseret -->
+                <div
+                    x-show="isDraggingSubtitle && subtitleHasCustomPosition"
+                    x-cloak
+                    class="pointer-events-none absolute right-2 top-2 z-30 rounded-md border border-indigo-400/60 bg-slate-950/85 px-2 py-0.5 font-mono text-[10px] font-semibold text-indigo-200 backdrop-blur-sm"
+                    x-text="'Subtitle Y: ' + project.style_preset.positionY + '%'"
+                ></div>
+
                 <!-- Live Hook Headline Banner Overlay -->
                 <div
                     x-show="isHookVisibleNow"
@@ -318,24 +326,37 @@
                     ></div>
                 </div>
 
-                <!-- Live Subtitle Overlay -->
+                <!-- Live Subtitle Overlay (seret untuk posisi vertikal bebas) -->
                 <div
                     x-show="activeSubtitleText !== ''"
                     class="pointer-events-none absolute inset-x-3 bottom-4 top-4 z-20 flex justify-center sm:inset-x-6"
                     :class="overlayContainerPositionClass"
+                    :style="subtitleContainerStyle"
                 >
                     <span
                         x-show="!isKaraokeHighlightActive"
                         x-text="activeSubtitleText"
                         :style="subtitleOverlayStyle"
-                        class="max-w-[92%] whitespace-pre-line rounded px-2.5 py-1 text-center leading-snug"
+                        @pointerdown.stop="startSubtitleDrag($event)"
+                        @pointermove="moveSubtitleDrag($event)"
+                        @pointerup="endSubtitleDrag($event)"
+                        @pointercancel="endSubtitleDrag($event)"
+                        @click.stop
+                        title="Seret untuk memindah posisi vertikal subtitle"
+                        class="pointer-events-auto max-w-[92%] cursor-grab touch-none select-none whitespace-pre-line rounded px-2.5 py-1 text-center leading-snug active:cursor-grabbing"
                     ></span>
 
                     <div
                         x-show="isKaraokeHighlightActive && activeSubtitleLines.length > 0"
                         x-cloak
                         :style="subtitleOverlayStyle"
-                        class="flex max-w-[92%] flex-col items-center gap-0.5 rounded px-2.5 py-1 text-center leading-snug"
+                        @pointerdown.stop="startSubtitleDrag($event)"
+                        @pointermove="moveSubtitleDrag($event)"
+                        @pointerup="endSubtitleDrag($event)"
+                        @pointercancel="endSubtitleDrag($event)"
+                        @click.stop
+                        title="Seret untuk memindah posisi vertikal subtitle"
+                        class="pointer-events-auto flex max-w-[92%] cursor-grab touch-none select-none flex-col items-center gap-0.5 rounded px-2.5 py-1 text-center leading-snug active:cursor-grabbing"
                     >
                         <template x-for="(line, lIdx) in activeSubtitleLines" :key="'kl-' + lIdx">
                             <div class="flex flex-wrap justify-center gap-x-[0.28em]">

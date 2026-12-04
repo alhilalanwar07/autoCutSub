@@ -23,6 +23,25 @@ function normalizeHex(hex: string, fallback = '#FFFFFF'): string {
     return fallback;
 }
 
+const POP_ANIMATION_TAG = '\\fscx72\\fscy72\\t(0,90,\\fscx112\\fscy112)\\t(90,170,\\fscx100\\fscy100)';
+
+/**
+ * Membangun blok override ASS awal event: posisi bebas (\an5\pos) dan animasi Pop/Bounce opsional.
+ */
+function buildLeadTags(style: StylePreset, width: number, height: number, withPop: boolean): string {
+    const parts: string[] = [];
+    const y = style.positionY;
+    if (typeof y === 'number' && Number.isFinite(y)) {
+        const px = Math.round(width / 2);
+        const py = Math.round((clamp(y, 5, 95) / 100) * height);
+        parts.push(`\\an5\\pos(${px},${py})`);
+    }
+    if (withPop && style.popAnimation) {
+        parts.push(POP_ANIMATION_TAG);
+    }
+    return parts.length > 0 ? `{${parts.join('')}}` : '';
+}
+
 /**
  * Convert #RRGGBB and opacity (0..1) to ASS &HAABBGGRR (00 = opaque, FF = transparent).
  */
@@ -66,7 +85,8 @@ export function buildAssContent(
     const boldFlag = style.bold ? -1 : 0;
     const borderStyle = bgOpacity > 0.05 ? 3 : 1;
     const outlineWidth = clamp(Number(style.outlineWidth ?? 3), 0, 12);
-    const shadow = bgOpacity > 0.05 ? 0 : 1;
+    const shadowDepth = clamp(Number(style.shadowDepth ?? 0), 0, 8);
+    const shadow = shadowDepth > 0 ? shadowDepth : bgOpacity > 0.05 ? 0 : 1;
     const alignment = style.position === 'top' ? 8 : style.position === 'middle' ? 5 : 2;
     const marginV = clamp(Math.round(style.marginV ?? 48), 0, Math.round(playResY * 0.45));
 
@@ -133,8 +153,10 @@ export function buildAssContent(
                         .join(' ')
                 );
 
+                const leadTags = buildLeadTags(style, playResX, playResY, activeIdx === 0);
+
                 lines.push(
-                    `Dialogue: 0,${formatAssTimestamp(intervalStart)},${formatAssTimestamp(intervalEnd)},Default,,0,0,0,,${renderedLines.join('\\N')}`
+                    `Dialogue: 0,${formatAssTimestamp(intervalStart)},${formatAssTimestamp(intervalEnd)},Default,,0,0,0,,${leadTags}${renderedLines.join('\\N')}`
                 );
             }
         }
@@ -155,8 +177,10 @@ export function buildAssContent(
         const start = Math.max(0, Number(seg.start_seconds) || 0);
         const end = Math.max(start + 0.05, Number(seg.end_seconds) || start + 0.5);
 
+        const leadTags = buildLeadTags(style, playResX, playResY, true);
+
         lines.push(
-            `Dialogue: 0,${formatAssTimestamp(start)},${formatAssTimestamp(end)},Default,,0,0,0,,${text}`
+            `Dialogue: 0,${formatAssTimestamp(start)},${formatAssTimestamp(end)},Default,,0,0,0,,${leadTags}${text}`
         );
     }
 
@@ -178,12 +202,17 @@ export function buildDrawtextFilterScript(
     const boxColor = normalizeHex(style.backgroundColor || '#000000', '#000000');
     const marginV = clamp(Math.round(style.marginV ?? 48), 0, Math.round((height || 720) * 0.45));
 
-    const yExpr =
-        style.position === 'top'
-            ? String(marginV)
-            : style.position === 'middle'
-              ? '(h-text_h)/2'
-              : `h-text_h-${marginV}`;
+    const customY = style.positionY;
+    const hasCustomY = typeof customY === 'number' && Number.isFinite(customY);
+    const drawShadow = clamp(Number(style.shadowDepth ?? 0), 0, 8);
+
+    const yExpr = hasCustomY
+        ? `h*${(clamp(customY, 5, 95) / 100).toFixed(4)}-text_h/2`
+        : style.position === 'top'
+          ? String(marginV)
+          : style.position === 'middle'
+            ? '(h-text_h)/2'
+            : `h-text_h-${marginV}`;
 
     const textFiles: Array<{ filename: string; content: string }> = [];
     const drawtextNodes: string[] = [];
@@ -217,6 +246,10 @@ export function buildDrawtextFilterScript(
 
         if (bgOpacity > 0.05) {
             parts.push('box=1', `boxcolor=${boxColor}@${bgOpacity.toFixed(2)}`, 'boxborderw=10');
+        }
+
+        if (drawShadow > 0) {
+            parts.push(`shadowx=${drawShadow}`, `shadowy=${drawShadow}`, 'shadowcolor=black@0.6');
         }
 
         drawtextNodes.push(`drawtext=${parts.join(':')}`);

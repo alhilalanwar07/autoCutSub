@@ -41,6 +41,12 @@ export interface StylePreset {
     uppercase: boolean;
     highlightMode?: SubtitleHighlightMode;
     highlightColor?: string;
+    /** Kedalaman drop shadow (0 = mengikuti perilaku bawaan). */
+    shadowDepth?: number;
+    /** Animasi Pop/Bounce saat cue muncul. */
+    popAnimation?: boolean;
+    /** Posisi vertikal bebas (persen tinggi frame 5–95); null/undefined = ikut preset Atas/Tengah/Bawah. */
+    positionY?: number | null;
 }
 
 export interface SubtitleSegment {

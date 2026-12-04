@@ -112,6 +112,7 @@ export interface BurnExtraMedia {
     hookOverlayPng?: Uint8Array | null;
     watermarkOverlayPng?: Uint8Array | null;
     bgmAudioBlob?: Blob | null;
+    customFontBlob?: Blob | null;
 }
 
 export function isExportAspectRatio(value: string): value is ExportAspectRatio {

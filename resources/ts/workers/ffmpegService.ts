@@ -9,7 +9,7 @@ import type {
     TimeRange,
     VideoExportOptions,
 } from '../types';
-import { normalizeFontFamily } from '../subtitles/srtClient';
+import { resolveFontFile } from '../subtitles/fontCatalog';
 import { DEFAULT_VIDEO_EXPORT_OPTIONS } from './exportOptions';
 import { compileClipperRenderPlan } from './renderPipeline';
 
@@ -438,6 +438,67 @@ export class FfmpegService {
         }
     }
 
+    async extractAudioMp3Chunks(
+        videoBlob: Blob,
+        plans: Array<{ startSeconds: number; durationSeconds: number }>,
+        onProgress?: (pct: number) => void,
+        onStatus?: (message: string) => void
+    ): Promise<Blob[]> {
+        if (plans.length === 0) {
+            return [];
+        }
+
+        await this.load(undefined, onStatus);
+        const ffmpeg = this.requireInstance();
+        const ext = videoBlob instanceof File ? this.extractExtension(videoBlob.name, 'mp4') : 'mp4';
+        const inputName = `chunk_input.${ext}`;
+        const tempFiles: string[] = [inputName];
+        const outputs: Blob[] = [];
+
+        try {
+            onStatus?.('Menulis video ke memori browser untuk pemecahan audio...');
+            await ffmpeg.writeFile(inputName, new Uint8Array(await videoBlob.arrayBuffer()));
+
+            for (let i = 0; i < plans.length; i++) {
+                const plan = plans[i];
+                const outputName = `chunk_audio_${i}.mp3`;
+                tempFiles.push(outputName);
+                onStatus?.(`Mengekstrak audio bagian ${i + 1}/${plans.length}...`);
+
+                const exitCode = await ffmpeg.exec([
+                    '-ss',
+                    plan.startSeconds.toFixed(3),
+                    '-i',
+                    inputName,
+                    '-t',
+                    plan.durationSeconds.toFixed(3),
+                    '-vn',
+                    '-ac',
+                    '1',
+                    '-ar',
+                    '16000',
+                    '-b:a',
+                    '48k',
+                    '-f',
+                    'mp3',
+                    outputName,
+                ]);
+                if (exitCode !== 0) {
+                    throw new Error(`FFmpeg gagal mengekstrak audio bagian ${i + 1} (kode ${exitCode}).`);
+                }
+
+                const data = await ffmpeg.readFile(outputName);
+                outputs.push(this.toBlob(data, 'audio/mpeg'));
+                await ffmpeg.deleteFile(outputName).catch(() => undefined);
+                onProgress?.(Math.round(((i + 1) / plans.length) * 100));
+            }
+
+            return outputs;
+        } finally {
+            await this.cleanupFiles(ffmpeg, tempFiles);
+        }
+    }
+
     async burnSubtitles(
         videoBlob: Blob,
         segments: SubtitleSegment[],
@@ -476,14 +537,26 @@ export class FfmpegService {
             onStatus?.('Menyiapkan font dan menulis video ke memori browser...');
             await ffmpeg.createDir('/fonts').catch(() => undefined);
 
-            const fontFamily = normalizeFontFamily(style.fontFamily);
-            const fontWeight = style.bold ? 'Bold' : 'Regular';
-            const fontResponse = await fetch(`/fonts/${fontFamily}-${fontWeight}.ttf`);
-            if (!fontResponse.ok) {
-                throw new Error(`Gagal memuat font lokal /fonts/${fontFamily}-${fontWeight}.ttf`);
+            const customFontBlob = extraMedia?.customFontBlob ?? null;
+            const fontFile = resolveFontFile(style.fontFamily, style.bold);
+            let fontBytes: Uint8Array;
+
+            if (fontFile === null && customFontBlob) {
+                fontBytes = new Uint8Array(await customFontBlob.arrayBuffer());
+            } else {
+                const effectiveFile =
+                    fontFile ?? resolveFontFile('Poppins', style.bold) ?? 'Poppins-Regular.ttf';
+                if (fontFile === null) {
+                    onStatus?.('Font kustom belum diunggah ulang, memakai Poppins sebagai cadangan...');
+                }
+                const fontResponse = await fetch(`/fonts/${effectiveFile}`);
+                if (!fontResponse.ok) {
+                    throw new Error(`Gagal memuat font lokal /fonts/${effectiveFile}`);
+                }
+                fontBytes = new Uint8Array(await fontResponse.arrayBuffer());
             }
 
-            await ffmpeg.writeFile('/fonts/font.ttf', new Uint8Array(await fontResponse.arrayBuffer()));
+            await ffmpeg.writeFile('/fonts/font.ttf', fontBytes);
             await ffmpeg.writeFile(inputName, new Uint8Array(await videoBlob.arrayBuffer()));
 
             const resolvedSecondaryBlob = extraMedia?.secondaryVideoBlob ?? secondaryVideoBlob ?? null;

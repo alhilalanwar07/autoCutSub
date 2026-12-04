@@ -1,4 +1,10 @@
 import { ApiHttpError, ProjectApiClient } from '../api/projectApi';
+import {
+    LARGE_VIDEO_GUARD_BYTES,
+    estimateMp3Bytes,
+    evaluateVideoMemoryGuard,
+    shouldChunkAudio,
+} from '../audio/chunkedTranscriber';
 import { extractAudioEnergyPeaks } from '../audio/energyPeaks';
 import {
     decodeVideoAudio,
@@ -69,8 +75,10 @@ import { createBrandingSlice, type BrandingSliceFields } from './slices/branding
 import { createClipperShellSlice, type ClipperShellSliceFields } from './slices/clipperShellSlice';
 import { createClipSlice, type ClipSliceFields } from './slices/clipSlice';
 import { createExportSlice, type ExportSliceFields } from './slices/exportSlice';
+import { createLongVideoSlice, type LongVideoSliceFields } from './slices/longVideoSlice';
 import { createReframeSlice, type ReframeSliceFields } from './slices/reframeSlice';
 import { createTextCutSlice, type TextCutSliceFields } from './slices/textCutSlice';
+import { createTypographySlice, type TypographySliceFields } from './slices/typographySlice';
 
 const AUTO_CUT_PRESETS: AutoCutPreset[] = [
     {
@@ -148,7 +156,9 @@ export interface EditorState
         ExportSliceFields,
         ReframeSliceFields,
         TextCutSliceFields,
-        BrandingSliceFields {
+        BrandingSliceFields,
+        TypographySliceFields,
+        LongVideoSliceFields {
     project: ProjectPayload;
     presets: SavedStylePreset[];
     builtInPresets: BuiltInStyleTemplate[];
@@ -392,6 +402,9 @@ export function createEditorComponent(): EditorState {
     initialProject.style_preset.fontFamily = normalizeFontFamily(initialProject.style_preset.fontFamily);
     initialProject.style_preset.highlightMode = initialProject.style_preset.highlightMode ?? 'none';
     initialProject.style_preset.highlightColor = initialProject.style_preset.highlightColor || '#FACC15';
+    initialProject.style_preset.shadowDepth = initialProject.style_preset.shadowDepth ?? 0;
+    initialProject.style_preset.popAnimation = Boolean(initialProject.style_preset.popAnimation);
+    initialProject.style_preset.positionY = initialProject.style_preset.positionY ?? null;
     initialProject.clipper_config = mergeClipperConfig(initialProject.clipper_config);
     initialProject.clips = Array.isArray(initialProject.clips) ? initialProject.clips : [];
     const initialPresets = readJsonElement<SavedStylePreset[]>('autocutsub-presets-data', []);
@@ -435,6 +448,8 @@ export function createEditorComponent(): EditorState {
         | keyof ReframeSliceFields
         | keyof TextCutSliceFields
         | keyof BrandingSliceFields
+        | keyof TypographySliceFields
+        | keyof LongVideoSliceFields
     >;
 
     const coreState: CoreEditorFields & ThisType<EditorState> = {
@@ -1026,6 +1041,7 @@ export function createEditorComponent(): EditorState {
             this.markInSeconds = null;
             this.markOutSeconds = null;
             this.resetAllTextAndRazorCuts();
+            this.memoryGuardNotice = '';
             this.baseAnalysis = null;
             this.keptSilenceKeys = [];
             this.analysis = null;
@@ -1036,6 +1052,21 @@ export function createEditorComponent(): EditorState {
             this.isAnalyzingAudio = true;
 
             try {
+                const memoryGuard = evaluateVideoMemoryGuard(file.size);
+                if (memoryGuard.level === 'block') {
+                    this.originalUrl = URL.createObjectURL(file);
+                    this.cutSkipped = true;
+                    this.memoryGuardNotice = memoryGuard.message;
+                    void this.saveProjectNow({ source_filename: file.name });
+                    this.pushToast('warning', memoryGuard.message, { persistent: true });
+                    if (this.layoutPreset === 'desktop') {
+                        this.activeLeftTab = 'clips';
+                    } else {
+                        this.selectCompactTab('clips');
+                    }
+                    return;
+                }
+
                 // Dekode audio sebelum memasang objectURL ke <video> untuk mencegah konflik file handle di Android/Cloud Drive.
                 const decoded = await decodeVideoAudio(file);
                 this.audioSampleRate = decoded.sampleRate;
@@ -1781,12 +1812,38 @@ export function createEditorComponent(): EditorState {
             const targetBlob = this.cutBlob ?? this.originalFile;
             const mode = this.project.transcription_mode;
 
+            if (!this.cutBlob && targetBlob.size > LARGE_VIDEO_GUARD_BYTES) {
+                this.pushToast(
+                    'error',
+                    'Video terlalu besar untuk ditranskripsi langsung. Potong rentang In/Out dengan Trim Cepat di tab Klip terlebih dahulu.'
+                );
+                return;
+            }
+
             this.isTranscribing = true;
             this.transcribeProgress = 5;
 
             try {
                 if (mode === 'local') {
                     await this.runLocalWhisper(targetBlob);
+                    return;
+                }
+
+                const runChunkedOrFallback = async (): Promise<void> => {
+                    const outcome = await this.runChunkedApiTranscription(targetBlob);
+                    if (outcome.status === 'done') {
+                        return;
+                    }
+                    if (mode === 'api') {
+                        this.offerManualLocalFallback = true;
+                        throw new Error(`${outcome.message} (Mode saat ini: Khusus API).`);
+                    }
+                    this.fallbackNotice = outcome.message;
+                    await this.runLocalWhisper(targetBlob);
+                };
+
+                if (shouldChunkAudio(estimateMp3Bytes(this.effectiveTimelineDuration))) {
+                    await runChunkedOrFallback();
                     return;
                 }
 
@@ -1800,6 +1857,11 @@ export function createEditorComponent(): EditorState {
                         this.transcribeStatus = status;
                     }
                 );
+
+                if (shouldChunkAudio(mp3Blob.size) && this.effectiveTimelineDuration > 0) {
+                    await runChunkedOrFallback();
+                    return;
+                }
 
                 this.transcribeStatus = 'Mengirim audio ke Groq Whisper API (whisper-large-v3-turbo)...';
                 this.transcribeProgress = 45;
@@ -2426,6 +2488,9 @@ export function createEditorComponent(): EditorState {
                 fontFamily: normalizeFontFamily(preset.settings.fontFamily || 'Poppins'),
                 highlightMode: preset.settings.highlightMode ?? 'none',
                 highlightColor: preset.settings.highlightColor || '#FACC15',
+                shadowDepth: preset.settings.shadowDepth ?? 0,
+                popAnimation: Boolean(preset.settings.popAnimation),
+                positionY: preset.settings.positionY ?? null,
             };
             this.scheduleSaveProject();
             this.pushToast('info', `Preset "${preset.name}" diterapkan.`);
@@ -2434,6 +2499,9 @@ export function createEditorComponent(): EditorState {
         applyBuiltInPreset(template: BuiltInStyleTemplate): void {
             this.project.style_preset = {
                 ...template.settings,
+                shadowDepth: template.settings.shadowDepth ?? 0,
+                popAnimation: Boolean(template.settings.popAnimation),
+                positionY: template.settings.positionY ?? null,
             };
             this.scheduleSaveProject();
             this.pushToast('info', `Template "${template.name}" diterapkan.`);
@@ -2509,6 +2577,10 @@ export function createEditorComponent(): EditorState {
             segmentHistory.push(segments);
         }),
         createBrandingSlice(),
+        createTypographySlice(),
+        createLongVideoSlice(apiClient, (segments) => {
+            segmentHistory.push(segments);
+        }),
         createExportSlice(initialAspectRatio)
     );
 }
