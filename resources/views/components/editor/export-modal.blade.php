@@ -67,6 +67,41 @@
                 >
                     Bagian teks yang dicoret &amp; potongan Razor (<span class="font-mono font-semibold" x-text="'-' + pacingSummary.removedDurationSeconds.toFixed(1) + 's'"></span>) akan otomatis dipotong saat Render Burn-in MP4.
                 </p>
+
+                <div
+                    x-show="activeBranding.hookEnabled || hasActiveWatermark || activeBranding.progressBarEnabled || activeBranding.punchInEnabled || Boolean(bgmFile)"
+                    x-cloak
+                    class="flex flex-wrap gap-1 border-t border-slate-800/80 pt-2 text-[10px]"
+                >
+                    <span
+                        x-show="activeBranding.hookEnabled && activeBranding.hookText.trim() !== ''"
+                        class="rounded bg-amber-500/20 px-1.5 py-0.5 font-semibold text-amber-200"
+                    >
+                        Hook Banner
+                    </span>
+                    <span
+                        x-show="hasActiveWatermark"
+                        class="rounded bg-indigo-500/20 px-1.5 py-0.5 font-semibold text-indigo-200"
+                    >
+                        Watermark
+                    </span>
+                    <span
+                        x-show="activeBranding.progressBarEnabled"
+                        class="rounded bg-violet-500/20 px-1.5 py-0.5 font-semibold text-violet-200"
+                    >
+                        Progress Bar
+                    </span>
+                    <span
+                        x-show="activeBranding.punchInEnabled"
+                        class="rounded bg-cyan-500/20 px-1.5 py-0.5 font-semibold text-cyan-200"
+                        x-text="'Punch-In ' + activeBranding.punchInScale.toFixed(2) + 'x'"
+                    ></span>
+                    <span
+                        x-show="Boolean(bgmFile)"
+                        class="rounded bg-emerald-500/20 px-1.5 py-0.5 font-semibold text-emerald-200"
+                        x-text="activeAudioMix.bgmDucking ? 'BGM + Ducking' : 'BGM Mix'"
+                    ></span>
+                </div>
             </div>
 
             <!-- Pengaturan Reframe, Kualitas & Normalisasi Audio -->

@@ -65,6 +65,7 @@ import { ffmpegService } from '../workers/ffmpegService';
 import { mergeClipperConfig } from '../workers/renderPipeline';
 import { WhisperWorkerClient } from '../workers/whisperClient';
 import { mergeAlpineSlices } from './slices/alpineSlices';
+import { createBrandingSlice, type BrandingSliceFields } from './slices/brandingSlice';
 import { createClipperShellSlice, type ClipperShellSliceFields } from './slices/clipperShellSlice';
 import { createClipSlice, type ClipSliceFields } from './slices/clipSlice';
 import { createExportSlice, type ExportSliceFields } from './slices/exportSlice';
@@ -146,7 +147,8 @@ export interface EditorState
         ClipSliceFields,
         ExportSliceFields,
         ReframeSliceFields,
-        TextCutSliceFields {
+        TextCutSliceFields,
+        BrandingSliceFields {
     project: ProjectPayload;
     presets: SavedStylePreset[];
     builtInPresets: BuiltInStyleTemplate[];
@@ -432,6 +434,7 @@ export function createEditorComponent(): EditorState {
         | keyof ExportSliceFields
         | keyof ReframeSliceFields
         | keyof TextCutSliceFields
+        | keyof BrandingSliceFields
     >;
 
     const coreState: CoreEditorFields & ThisType<EditorState> = {
@@ -904,6 +907,8 @@ export function createEditorComponent(): EditorState {
                 URL.revokeObjectURL(this.cutUrl);
             }
             this.clearSecondaryVideo();
+            this.clearWatermarkLogo();
+            this.clearBgmFile();
             whisperClient.terminate();
         },
 
@@ -1213,6 +1218,7 @@ export function createEditorComponent(): EditorState {
             if (videoEl) {
                 videoEl.muted = this.isMuted;
             }
+            this.syncBgmAudioPlayer(false);
         },
 
         updateVolume(): void {
@@ -1224,6 +1230,7 @@ export function createEditorComponent(): EditorState {
                 videoEl.volume = safeVol;
                 videoEl.muted = this.isMuted;
             }
+            this.syncBgmAudioPlayer(false);
         },
 
         cycleSafeZone(): void {
@@ -2501,6 +2508,7 @@ export function createEditorComponent(): EditorState {
         createTextCutSlice((segments) => {
             segmentHistory.push(segments);
         }),
+        createBrandingSlice(),
         createExportSlice(initialAspectRatio)
     );
 }

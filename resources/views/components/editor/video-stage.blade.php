@@ -132,108 +132,114 @@
                     ? 'relative flex items-center justify-center'
                     : 'relative flex shrink-0 flex-col overflow-hidden rounded-lg border border-slate-700/90 bg-black shadow-2xl'"
             >
-                <!-- Latar Blur 9:16-blur -->
-                <video
-                    id="editor-video-player-blur-bg"
-                    x-show="activeReframeMode === '9:16-blur'"
-                    x-cloak
-                    :src="activeVideoUrl"
-                    muted
-                    playsinline
-                    aria-hidden="true"
-                    class="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-80 blur-xl"
-                ></video>
-
-                <!-- Viewport Kamera Utama (Atas / Tunggal / Asli) -->
+                <!-- Lapisan Transformasi Video + Auto Zoom Punch-In -->
                 <div
-                    @click.stop="if (!isDraggableReframeMode) togglePlay()"
-                    @pointerdown="startReframeDrag($event, isSplitReframeMode ? 'top' : 'single')"
-                    @pointermove="moveReframeDrag($event)"
-                    @pointerup="endReframeDrag($event)"
-                    @pointercancel="endReframeDrag($event)"
-                    :style="primaryViewportStyle"
-                    :class="[
-                        isDraggableReframeMode ? 'touch-none cursor-grab active:cursor-grabbing' : 'cursor-pointer',
-                        isSplitReframeMode
-                            ? 'relative z-10 w-full overflow-hidden border-b border-slate-900/90'
-                            : (isCustomCropPreview
-                                ? 'relative z-10 h-full w-full overflow-hidden'
-                                : 'relative z-10 flex h-full w-full items-center justify-center')
-                    ]"
+                    :style="monitorPunchInTransformStyle"
+                    class="relative flex h-full w-full flex-col overflow-hidden transition-transform duration-150 ease-out"
                 >
+                    <!-- Latar Blur 9:16-blur -->
                     <video
-                        id="editor-video-player"
-                        x-ref="videoPlayer"
-                        :src="activeVideoUrl"
-                        playsinline
-                        @loadedmetadata="onVideoLoadedMetadata($el)"
-                        @timeupdate="onVideoTimeUpdate($el)"
-                        @play="onVideoPlay()"
-                        @pause="onVideoPause()"
-                        @ended="onVideoPause()"
-                        :style="primaryVideoElementStyle"
-                        :class="isCustomCropPreview
-                            ? 'pointer-events-none block select-none'
-                            : 'relative z-10 max-h-full max-w-full object-contain'"
-                    ></video>
-                </div>
-
-                <!-- Viewport Kamera Bawah (Split-Screen 2-Speaker / Dual-Video) -->
-                <div
-                    x-show="isSplitReframeMode"
-                    x-cloak
-                    @click.stop
-                    @pointerdown="startReframeDrag($event, 'bottom')"
-                    @pointermove="moveReframeDrag($event)"
-                    @pointerup="endReframeDrag($event)"
-                    @pointercancel="endReframeDrag($event)"
-                    :style="bottomViewportStyle"
-                    class="relative z-10 w-full touch-none cursor-grab overflow-hidden bg-slate-950 active:cursor-grabbing"
-                >
-                    <video
-                        id="editor-video-player-split-mirror"
-                        x-show="activeReframeMode === 'dual-speaker'"
+                        id="editor-video-player-blur-bg"
+                        x-show="activeReframeMode === '9:16-blur'"
+                        x-cloak
                         :src="activeVideoUrl"
                         muted
                         playsinline
                         aria-hidden="true"
-                        :style="bottomSplitVideoStyle"
-                        class="pointer-events-none block select-none"
+                        class="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-80 blur-xl"
                     ></video>
 
-                    <video
-                        id="editor-video-player-secondary"
-                        x-show="activeReframeMode === 'dual-video' && Boolean(secondaryVideoUrl)"
-                        :src="secondaryVideoUrl"
-                        muted
-                        loop
-                        playsinline
-                        @loadedmetadata="onSecondaryVideoLoadedMetadata($el)"
-                        aria-hidden="true"
-                        :style="bottomSplitVideoStyle"
-                        class="pointer-events-none block select-none"
-                    ></video>
-
+                    <!-- Viewport Kamera Utama (Atas / Tunggal / Asli) -->
                     <div
-                        x-show="activeReframeMode === 'dual-video' && !secondaryVideoUrl"
-                        @pointerdown.stop
-                        class="flex h-full w-full flex-col items-center justify-center gap-1.5 border-t border-dashed border-slate-700 bg-slate-950/90 p-2 text-center"
+                        @click.stop="if (!isDraggableReframeMode) togglePlay()"
+                        @pointerdown="startReframeDrag($event, isSplitReframeMode ? 'top' : 'single')"
+                        @pointermove="moveReframeDrag($event)"
+                        @pointerup="endReframeDrag($event)"
+                        @pointercancel="endReframeDrag($event)"
+                        :style="primaryViewportStyle"
+                        :class="[
+                            isDraggableReframeMode ? 'touch-none cursor-grab active:cursor-grabbing' : 'cursor-pointer',
+                            isSplitReframeMode
+                                ? 'relative z-10 w-full overflow-hidden border-b border-slate-900/90'
+                                : (isCustomCropPreview
+                                    ? 'relative z-10 h-full w-full overflow-hidden'
+                                    : 'relative z-10 flex h-full w-full items-center justify-center')
+                        ]"
                     >
-                        <span class="text-[11px] font-medium text-slate-300">Belum ada Video ke-2 (Gameplay / B-Roll)</span>
-                        <label
-                            for="stage-secondary-video-picker"
-                            class="inline-flex cursor-pointer items-center rounded-md bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-500"
+                        <video
+                            id="editor-video-player"
+                            x-ref="videoPlayer"
+                            :src="activeVideoUrl"
+                            playsinline
+                            @loadedmetadata="onVideoLoadedMetadata($el)"
+                            @timeupdate="onVideoTimeUpdate($el)"
+                            @play="onVideoPlay()"
+                            @pause="onVideoPause()"
+                            @ended="onVideoPause()"
+                            :style="primaryVideoElementStyle"
+                            :class="isCustomCropPreview
+                                ? 'pointer-events-none block select-none'
+                                : 'relative z-10 max-h-full max-w-full object-contain'"
+                        ></video>
+                    </div>
+
+                    <!-- Viewport Kamera Bawah (Split-Screen 2-Speaker / Dual-Video) -->
+                    <div
+                        x-show="isSplitReframeMode"
+                        x-cloak
+                        @click.stop
+                        @pointerdown="startReframeDrag($event, 'bottom')"
+                        @pointermove="moveReframeDrag($event)"
+                        @pointerup="endReframeDrag($event)"
+                        @pointercancel="endReframeDrag($event)"
+                        :style="bottomViewportStyle"
+                        class="relative z-10 w-full touch-none cursor-grab overflow-hidden bg-slate-950 active:cursor-grabbing"
+                    >
+                        <video
+                            id="editor-video-player-split-mirror"
+                            x-show="activeReframeMode === 'dual-speaker'"
+                            :src="activeVideoUrl"
+                            muted
+                            playsinline
+                            aria-hidden="true"
+                            :style="bottomSplitVideoStyle"
+                            class="pointer-events-none block select-none"
+                        ></video>
+
+                        <video
+                            id="editor-video-player-secondary"
+                            x-show="activeReframeMode === 'dual-video' && Boolean(secondaryVideoUrl)"
+                            :src="secondaryVideoUrl"
+                            muted
+                            loop
+                            playsinline
+                            @loadedmetadata="onSecondaryVideoLoadedMetadata($el)"
+                            aria-hidden="true"
+                            :style="bottomSplitVideoStyle"
+                            class="pointer-events-none block select-none"
+                        ></video>
+
+                        <div
+                            x-show="activeReframeMode === 'dual-video' && !secondaryVideoUrl"
+                            @pointerdown.stop
+                            class="flex h-full w-full flex-col items-center justify-center gap-1.5 border-t border-dashed border-slate-700 bg-slate-950/90 p-2 text-center"
                         >
-                            <span>Pilih Video ke-2</span>
-                            <input
-                                id="stage-secondary-video-picker"
-                                name="stage_secondary_video"
-                                type="file"
-                                accept="video/*"
-                                class="sr-only"
-                                @change="handleSecondaryVideoInput($event)"
+                            <span class="text-[11px] font-medium text-slate-300">Belum ada Video ke-2 (Gameplay / B-Roll)</span>
+                            <label
+                                for="stage-secondary-video-picker"
+                                class="inline-flex cursor-pointer items-center rounded-md bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-500"
                             >
-                        </label>
+                                <span>Pilih Video ke-2</span>
+                                <input
+                                    id="stage-secondary-video-picker"
+                                    name="stage_secondary_video"
+                                    type="file"
+                                    accept="video/*"
+                                    class="sr-only"
+                                    @change="handleSecondaryVideoInput($event)"
+                                >
+                            </label>
+                        </div>
                     </div>
                 </div>
 
@@ -244,6 +250,73 @@
                     class="pointer-events-none absolute left-2 top-2 z-30 rounded-md border border-slate-700/80 bg-slate-950/80 px-2 py-0.5 font-mono text-[10px] font-semibold text-indigo-200 backdrop-blur-sm"
                     x-text="reframeHudReadout"
                 ></div>
+
+                <!-- Live Hook Headline Banner Overlay -->
+                <div
+                    x-show="isHookVisibleNow"
+                    x-cloak
+                    class="pointer-events-none absolute inset-x-3 top-6 z-20 flex justify-center sm:inset-x-5"
+                >
+                    <div
+                        :class="activeBranding.hookStyle === 'twitter-card'
+                            ? 'w-full max-w-[90%] rounded-xl bg-white px-3 py-2 text-left text-slate-950 shadow-xl'
+                            : (activeBranding.hookStyle === 'breaking-banner'
+                                ? 'w-full max-w-[90%] rounded-lg border-2 border-rose-500 bg-slate-950/95 px-3 py-2 text-left text-white shadow-xl'
+                                : 'max-w-[90%] rounded-2xl bg-amber-400 px-3.5 py-1.5 text-center text-slate-950 shadow-xl')"
+                    >
+                        <div
+                            x-show="activeBranding.hookStyle === 'twitter-card'"
+                            class="mb-1 flex items-center gap-1.5 text-[10px] font-bold text-slate-700"
+                        >
+                            <span class="inline-block h-3.5 w-3.5 rounded-full bg-indigo-600"></span>
+                            <span x-text="activeBranding.watermarkText.trim() || '@AutoCutSub'"></span>
+                        </div>
+                        <div
+                            x-show="activeBranding.hookStyle === 'breaking-banner'"
+                            class="mb-1 inline-block rounded bg-rose-600 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-white"
+                        >
+                            HIGHLIGHT
+                        </div>
+                        <p
+                            class="whitespace-pre-line text-xs font-extrabold leading-tight sm:text-sm"
+                            x-text="activeBranding.hookText"
+                        ></p>
+                    </div>
+                </div>
+
+                <!-- Live Channel Watermark Overlay -->
+                <div
+                    x-show="hasActiveWatermark"
+                    x-cloak
+                    :class="watermarkPositionClasses"
+                    :style="'opacity:' + activeBranding.watermarkOpacity"
+                    class="pointer-events-none absolute z-20 flex max-w-[70%] items-center gap-1.5 rounded-full bg-slate-950/65 px-2 py-0.5 shadow"
+                >
+                    <img
+                        x-show="watermarkLogoUrl"
+                        :src="watermarkLogoUrl || ''"
+                        alt=""
+                        class="h-4 w-4 shrink-0 rounded object-contain"
+                    >
+                    <span
+                        x-show="activeBranding.watermarkText.trim() !== ''"
+                        x-text="activeBranding.watermarkText"
+                        class="truncate text-[10px] font-bold text-white"
+                    ></span>
+                </div>
+
+                <!-- Live Retention Progress Bar Overlay -->
+                <div
+                    x-show="activeBranding.progressBarEnabled"
+                    x-cloak
+                    :class="activeBranding.progressBarPosition === 'top' ? 'top-0' : 'bottom-0'"
+                    class="pointer-events-none absolute inset-x-0 z-30 h-1 bg-slate-950/40"
+                >
+                    <div
+                        class="h-full transition-[width] duration-75"
+                        :style="'width:' + progressBarLiveWidthPct + '%;background-color:' + activeBranding.progressBarColor"
+                    ></div>
+                </div>
 
                 <!-- Live Subtitle Overlay -->
                 <div
@@ -437,4 +510,14 @@
             </button>
         </div>
     </div>
+
+    <!-- Track A2 Hidden BGM Audio Player -->
+    <audio
+        id="editor-bgm-player"
+        :src="bgmUrl || ''"
+        loop
+        preload="metadata"
+        @loadedmetadata="onBgmLoadedMetadata($el)"
+        class="hidden"
+    ></audio>
 </section>

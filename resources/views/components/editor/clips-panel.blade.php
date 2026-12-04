@@ -183,11 +183,19 @@
                     <span x-text="(clip.end_seconds - clip.start_seconds).toFixed(1) + 's'"></span>
                 </div>
 
-                <p
+                <div
                     x-show="clip.hook_text"
-                    class="rounded-md bg-slate-900/90 px-2 py-1 text-[11px] font-medium text-indigo-200"
-                    x-text="'Hook: ' + clip.hook_text"
-                ></p>
+                    class="flex items-center justify-between gap-2 rounded-md bg-slate-900/90 px-2 py-1 text-[11px]"
+                >
+                    <p class="min-w-0 flex-1 font-medium text-indigo-200" x-text="'Hook: ' + clip.hook_text"></p>
+                    <button
+                        type="button"
+                        @click="applyHookFromClip(clip)"
+                        class="shrink-0 rounded border border-indigo-400/40 bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-200 transition hover:bg-indigo-500/35"
+                    >
+                        Pakai Hook
+                    </button>
+                </div>
 
                 <p
                     x-show="clip.viral_reason"

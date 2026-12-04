@@ -100,6 +100,18 @@ export interface ClipperRenderSpec {
     clipperConfig?: Partial<ClipperConfig> | null;
     subtitleFilterInputPad?: string;
     secondaryVideo?: { width: number; height: number } | null;
+    hasHookOverlay?: boolean;
+    hasWatermarkOverlay?: boolean;
+    hasBgmAudio?: boolean;
+    supportsSidechainCompress?: boolean;
+}
+
+export interface BurnExtraMedia {
+    secondaryVideoBlob?: Blob | null;
+    secondaryDimensions?: { width: number; height: number } | null;
+    hookOverlayPng?: Uint8Array | null;
+    watermarkOverlayPng?: Uint8Array | null;
+    bgmAudioBlob?: Blob | null;
 }
 
 export function isExportAspectRatio(value: string): value is ExportAspectRatio {

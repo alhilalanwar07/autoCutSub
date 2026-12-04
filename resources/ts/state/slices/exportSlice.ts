@@ -1,3 +1,4 @@
+import { renderHookBannerPng, renderWatermarkPng } from '../../overlays/overlayCanvasRenderer';
 import { buildAssContent } from '../../subtitles/assBuilder';
 import { buildSrt, buildVtt } from '../../subtitles/srtClient';
 import {
@@ -230,6 +231,17 @@ export function createExportSlice(
                     burnProgressOffset = 40;
                 }
 
+                const resolvedClipper = mergeClipperConfig(clipperForBurn);
+                const [hookOverlayPng, watermarkOverlayPng] = await Promise.all([
+                    renderHookBannerPng(profile.width, profile.height, resolvedClipper.branding),
+                    renderWatermarkPng(
+                        profile.width,
+                        profile.height,
+                        resolvedClipper.branding,
+                        this.watermarkLogoFile
+                    ),
+                ]);
+
                 const outputBlob = await ffmpegService.burnSubtitles(
                     activeBlob,
                     segmentsForBurn,
@@ -253,7 +265,12 @@ export function createExportSlice(
                     this.secondaryVideoFile,
                     this.secondaryVideoFile
                         ? { width: this.secondaryVideoWidth, height: this.secondaryVideoHeight }
-                        : null
+                        : null,
+                    {
+                        hookOverlayPng,
+                        watermarkOverlayPng,
+                        bgmAudioBlob: this.bgmFile,
+                    }
                 );
 
                 triggerBlobDownload(

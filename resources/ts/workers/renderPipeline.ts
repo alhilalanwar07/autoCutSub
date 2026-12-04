@@ -1,7 +1,10 @@
-import { buildReframeTransformGraph, normalizeReframeConfig } from '../reframe/reframeMath';
+import { normalizeAudioMixConfig, normalizeBrandingConfig } from '../overlays/overlayCanvasRenderer';
+import { buildReframeTransformGraph, clamp, normalizeReframeConfig, toEven } from '../reframe/reframeMath';
 import { buildAssContent, buildDrawtextFilterScript } from '../subtitles/assBuilder';
 import { scaleSegmentsForSpeed } from '../subtitles/textCutMapper';
 import type {
+    AudioMixConfig,
+    BrandingConfig,
     ClipperConfig,
     ClipperRenderSpec,
     ProgressBarSpec,
@@ -60,6 +63,20 @@ export interface CompiledRenderPlan {
     assContent: string | null;
     effectiveDurationSeconds: number;
     usesSecondaryVideo: boolean;
+    usesHookOverlay: boolean;
+    usesWatermarkOverlay: boolean;
+    usesBgmAudio: boolean;
+}
+
+export interface BgmAudioFilterParams {
+    bgmInputIndex: number;
+    hasMainAudio: boolean;
+    speedAudioFilter: string | null;
+    audioMix: AudioMixConfig;
+    effectiveDurationSeconds: number;
+    normalizeAudio: boolean;
+    supportsLoudnorm: boolean;
+    supportsSidechainCompress: boolean;
 }
 
 /**
@@ -109,14 +126,14 @@ function applyClipperPatch(current: ClipperConfig, patch?: Partial<ClipperConfig
                 ? patch.reframe.keyframes.map((kf) => ({ ...kf }))
                 : [...current.reframe.keyframes],
         }),
-        branding: {
+        branding: normalizeBrandingConfig({
             ...current.branding,
             ...patch.branding,
-        },
-        audioMix: {
+        }),
+        audioMix: normalizeAudioMixConfig({
             ...current.audioMix,
             ...patch.audioMix,
-        },
+        }),
     };
 }
 
@@ -164,6 +181,92 @@ export function buildProgressBarFilter(
 }
 
 /**
+ * Membangun tahap Stage 3 Dynamic Motion: Stepped Auto Zoom Punch-In setiap interval detik.
+ */
+export function buildPunchInFilterGraph(
+    inputPad: string,
+    outputPad: string,
+    width: number,
+    height: number,
+    branding: BrandingConfig
+): string | null {
+    if (!branding.punchInEnabled) {
+        return null;
+    }
+
+    const scale = clamp(branding.punchInScale, 1.02, 1.3);
+    const interval = clamp(branding.punchInIntervalSeconds, 2, 30);
+    const safeW = toEven(Math.max(320, width || 1280));
+    const safeH = toEven(Math.max(240, height || 720));
+    const cropW = Math.min(safeW, toEven(safeW / scale));
+    const cropH = Math.min(safeH, toEven(safeH / scale));
+    const cropX = Math.floor((safeW - cropW) / 2);
+    const cropY = Math.floor((safeH - cropH) / 2);
+
+    return `[${inputPad}]split=2[pi_norm][pi_src];[pi_src]crop=${cropW}:${cropH}:${cropX}:${cropY},scale=${safeW}:${safeH}:flags=lanczos,setsar=1[pi_zoom];[pi_norm][pi_zoom]overlay=0:0:enable='mod(floor(t/${interval.toFixed(3)}),2)'[${outputPad}]`;
+}
+
+/**
+ * Membangun tahap Stage 5 Audio Mix: Voice + BGM looping, Fade In/Out, Sidechain Ducking & -14 LUFS.
+ */
+export function buildBgmAudioFilterGraph(params: BgmAudioFilterParams): string {
+    const safeDur = Math.max(
+        0.2,
+        Number.isFinite(params.effectiveDurationSeconds) && params.effectiveDurationSeconds > 0
+            ? params.effectiveDurationSeconds
+            : 1
+    );
+    const vol = clamp(params.audioMix.bgmVolume, 0, 1);
+    const maxFade = Math.max(0, safeDur / 2 - 0.05);
+    const fadeDur = clamp(params.audioMix.bgmFadeSeconds, 0, Math.min(5, maxFade));
+    const bgmChain = [`atrim=0:${safeDur.toFixed(3)}`, 'asetpts=PTS-STARTPTS', `volume=${vol.toFixed(3)}`];
+
+    if (fadeDur >= 0.1 && safeDur > 0.25) {
+        const fadeOutStart = Math.max(0, safeDur - fadeDur);
+        bgmChain.push(`afade=t=in:st=0:d=${fadeDur.toFixed(3)}`);
+        bgmChain.push(`afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fadeDur.toFixed(3)}`);
+    }
+
+    const wantsLoudnorm = params.normalizeAudio && params.supportsLoudnorm;
+
+    if (!params.hasMainAudio) {
+        if (wantsLoudnorm) {
+            return `[${params.bgmInputIndex}:a]${bgmChain.join(',')},loudnorm=I=-14:TP=-1.5:LRA=11[outa]`;
+        }
+        return `[${params.bgmInputIndex}:a]${bgmChain.join(',')}[outa]`;
+    }
+
+    const stages: string[] = [`[${params.bgmInputIndex}:a]${bgmChain.join(',')}[bgm_ready]`];
+    const useDucking = params.audioMix.bgmDucking && params.supportsSidechainCompress;
+    const voicePrefix = params.speedAudioFilter ? `${params.speedAudioFilter},` : '';
+    const mixTarget = wantsLoudnorm ? '[a_mixed]' : '[outa]';
+
+    if (useDucking) {
+        stages.push(`[0:a]${voicePrefix}asplit=2[voice_main][voice_sc]`);
+        stages.push(
+            '[bgm_ready][voice_sc]sidechaincompress=threshold=0.04:ratio=6:attack=25:release=320[bgm_ducked]'
+        );
+        stages.push(
+            `[voice_main][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=2:normalize=0${mixTarget}`
+        );
+    } else {
+        if (params.speedAudioFilter) {
+            stages.push(`[0:a]${params.speedAudioFilter}[voice_main]`);
+        }
+        const voicePad = params.speedAudioFilter ? '[voice_main]' : '[0:a]';
+        stages.push(
+            `${voicePad}[bgm_ready]amix=inputs=2:duration=first:dropout_transition=2:normalize=0${mixTarget}`
+        );
+    }
+
+    if (wantsLoudnorm) {
+        stages.push('[a_mixed]loudnorm=I=-14:TP=-1.5:LRA=11[outa]');
+    }
+
+    return stages.join(';');
+}
+
+/**
  * Mengompilasi seluruh stage efek Clipper menjadi satu filter_complex + argumen audio FFmpeg terpadu.
  */
 export function compileClipperRenderPlan(spec: ClipperRenderSpec): CompiledRenderPlan {
@@ -181,6 +284,21 @@ export function compileClipperRenderPlan(spec: ClipperRenderSpec): CompiledRende
     const speedStages = buildSpeedFilterStages(clipper.speed, spec.hasAudio);
     const speedMultiplier = speedStages.videoFilter ? clipper.speed : 1.0;
     const effectiveDurationSeconds = spec.durationSeconds > 0 ? spec.durationSeconds / speedMultiplier : 0;
+
+    let nextInputIdx = 1;
+    const usesSecondaryVideo = effectiveMode === 'dual-video';
+    if (usesSecondaryVideo) {
+        nextInputIdx += 1;
+    }
+    const usesHookOverlay =
+        Boolean(spec.hasHookOverlay) &&
+        clipper.branding.hookEnabled &&
+        clipper.branding.hookText.trim() !== '';
+    const hookInputIndex = usesHookOverlay ? nextInputIdx++ : -1;
+    const usesWatermarkOverlay = Boolean(spec.hasWatermarkOverlay);
+    const watermarkInputIndex = usesWatermarkOverlay ? nextInputIdx++ : -1;
+    const usesBgmAudio = Boolean(spec.hasBgmAudio);
+    const bgmInputIndex = usesBgmAudio ? nextInputIdx++ : -1;
 
     const filterStages: string[] = [];
     let reframeInputPad = '0:v';
@@ -204,6 +322,32 @@ export function compileClipperRenderPlan(spec: ClipperRenderSpec): CompiledRende
         })
     );
 
+    let currentVideoPad = spec.subtitleFilterInputPad ?? 'reframed';
+
+    const punchInGraph = buildPunchInFilterGraph(
+        currentVideoPad,
+        'v_punch',
+        profile.width,
+        profile.height,
+        clipper.branding
+    );
+    if (punchInGraph) {
+        filterStages.push(punchInGraph);
+        currentVideoPad = 'v_punch';
+    }
+
+    if (usesHookOverlay) {
+        const hookDur = clipper.branding.hookDurationSeconds;
+        const enableClause = hookDur > 0 ? `:enable='lte(t,${hookDur.toFixed(3)})'` : '';
+        filterStages.push(`[${currentVideoPad}][${hookInputIndex}:v]overlay=0:0${enableClause}[v_hook]`);
+        currentVideoPad = 'v_hook';
+    }
+
+    if (usesWatermarkOverlay) {
+        filterStages.push(`[${currentVideoPad}][${watermarkInputIndex}:v]overlay=0:0[v_wm]`);
+        currentVideoPad = 'v_wm';
+    }
+
     const progressFilter = buildProgressBarFilter(
         {
             enabled: clipper.branding.progressBarEnabled,
@@ -215,10 +359,9 @@ export function compileClipperRenderPlan(spec: ClipperRenderSpec): CompiledRende
         profile.height
     );
 
-    let subInputPad = spec.subtitleFilterInputPad ?? 'reframed';
     if (progressFilter) {
-        filterStages.push(`[${subInputPad}]${progressFilter}[v_pre_sub]`);
-        subInputPad = 'v_pre_sub';
+        filterStages.push(`[${currentVideoPad}]${progressFilter}[v_pre_sub]`);
+        currentVideoPad = 'v_pre_sub';
     }
 
     let assContent: string | null = null;
@@ -227,21 +370,35 @@ export function compileClipperRenderPlan(spec: ClipperRenderSpec): CompiledRende
 
     if (spec.supportsAss) {
         assContent = buildAssContent(timedSegments, spec.style, profile.width, profile.height);
-        filterStages.push(`[${subInputPad}]ass=subs.ass:fontsdir=/fonts[outv]`);
+        filterStages.push(`[${currentVideoPad}]ass=subs.ass:fontsdir=/fonts[outv]`);
     } else {
         const drawtext = buildDrawtextFilterScript(
             timedSegments,
             spec.style,
             profile.width,
             profile.height,
-            subInputPad
+            currentVideoPad
         );
         textFiles = drawtext.textFiles;
         filterStages.push(drawtext.filterScript);
     }
 
     let audioArgs: string[] = [];
-    if (spec.hasAudio) {
+    if (usesBgmAudio) {
+        filterStages.push(
+            buildBgmAudioFilterGraph({
+                bgmInputIndex,
+                hasMainAudio: spec.hasAudio,
+                speedAudioFilter: speedStages.audioFilter,
+                audioMix: clipper.audioMix,
+                effectiveDurationSeconds,
+                normalizeAudio: spec.exportOptions.normalizeAudio,
+                supportsLoudnorm: spec.supportsLoudnorm,
+                supportsSidechainCompress: Boolean(spec.supportsSidechainCompress),
+            })
+        );
+        audioArgs = ['-map', '[outa]', '-c:a', 'aac', '-b:a', profile.audioBitrate];
+    } else if (spec.hasAudio) {
         const audioFilters: string[] = [];
         if (speedStages.audioFilter) {
             audioFilters.push(speedStages.audioFilter);
@@ -273,6 +430,9 @@ export function compileClipperRenderPlan(spec: ClipperRenderSpec): CompiledRende
         textFiles,
         assContent,
         effectiveDurationSeconds,
-        usesSecondaryVideo: effectiveMode === 'dual-video',
+        usesSecondaryVideo,
+        usesHookOverlay,
+        usesWatermarkOverlay,
+        usesBgmAudio,
     };
 }

@@ -550,6 +550,7 @@ export function createReframeSlice(): ReframeSliceFields & ThisType<EditorState>
                     true
                 );
             }
+            this.syncBgmAudioPlayer(forceSeek);
         },
 
         handleMonitorBackgroundClick(): void {

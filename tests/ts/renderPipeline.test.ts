@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { mergeAlpineSlices } from '../../resources/ts/state/slices/alpineSlices';
 import { BUILT_IN_STYLE_PRESETS } from '../../resources/ts/subtitles/overlayStyle';
 import {
+    buildBgmAudioFilterGraph,
     buildProgressBarFilter,
+    buildPunchInFilterGraph,
     buildSpeedFilterStages,
     compileClipperRenderPlan,
     mergeClipperConfig,
@@ -289,5 +291,131 @@ describe('renderPipeline & Alpine slice composition', () => {
         });
 
         expect(drawtextSpedPlan.filterComplex).toContain("enable='between(t,0.000,2.000)'");
+    });
+
+    it('buildPunchInFilterGraph dan buildBgmAudioFilterGraph menghasilkan filter dynamic zoom & BGM auto-ducking', () => {
+        const disabledPunch = buildPunchInFilterGraph('reframed', 'v_punch', 1080, 1920, {
+            ...mergeClipperConfig().branding,
+            punchInEnabled: false,
+        });
+        expect(disabledPunch).toBeNull();
+
+        const punchGraph = buildPunchInFilterGraph('reframed', 'v_punch', 1080, 1920, {
+            ...mergeClipperConfig().branding,
+            punchInEnabled: true,
+            punchInIntervalSeconds: 5,
+            punchInScale: 1.1,
+        });
+        expect(punchGraph).toBe(
+            "[reframed]split=2[pi_norm][pi_src];[pi_src]crop=982:1746:49:87,scale=1080:1920:flags=lanczos,setsar=1[pi_zoom];[pi_norm][pi_zoom]overlay=0:0:enable='mod(floor(t/5.000),2)'[v_punch]"
+        );
+
+        const duckedBgm = buildBgmAudioFilterGraph({
+            bgmInputIndex: 2,
+            hasMainAudio: true,
+            speedAudioFilter: 'atempo=1.150',
+            audioMix: { bgmVolume: 0.25, bgmDucking: true, bgmFadeSeconds: 1.5 },
+            effectiveDurationSeconds: 20,
+            normalizeAudio: true,
+            supportsLoudnorm: true,
+            supportsSidechainCompress: true,
+        });
+        expect(duckedBgm).toContain('[2:a]atrim=0:20.000,asetpts=PTS-STARTPTS,volume=0.250');
+        expect(duckedBgm).toContain('afade=t=in:st=0:d=1.500,afade=t=out:st=18.500:d=1.500[bgm_ready]');
+        expect(duckedBgm).toContain('[0:a]atempo=1.150,asplit=2[voice_main][voice_sc]');
+        expect(duckedBgm).toContain(
+            '[bgm_ready][voice_sc]sidechaincompress=threshold=0.04:ratio=6:attack=25:release=320[bgm_ducked]'
+        );
+        expect(duckedBgm).toContain('[a_mixed]loudnorm=I=-14:TP=-1.5:LRA=11[outa]');
+
+        const fallbackAmix = buildBgmAudioFilterGraph({
+            bgmInputIndex: 1,
+            hasMainAudio: true,
+            speedAudioFilter: null,
+            audioMix: { bgmVolume: 0.2, bgmDucking: true, bgmFadeSeconds: 0 },
+            effectiveDurationSeconds: 12,
+            normalizeAudio: false,
+            supportsLoudnorm: false,
+            supportsSidechainCompress: false,
+        });
+        expect(fallbackAmix).not.toContain('sidechaincompress');
+        expect(fallbackAmix).toContain(
+            '[0:a][bgm_ready]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[outa]'
+        );
+
+        const bgmOnly = buildBgmAudioFilterGraph({
+            bgmInputIndex: 1,
+            hasMainAudio: false,
+            speedAudioFilter: null,
+            audioMix: { bgmVolume: 0.35, bgmDucking: true, bgmFadeSeconds: 1 },
+            effectiveDurationSeconds: 10,
+            normalizeAudio: true,
+            supportsLoudnorm: true,
+            supportsSidechainCompress: true,
+        });
+        expect(bgmOnly).toBe(
+            '[1:a]atrim=0:10.000,asetpts=PTS-STARTPTS,volume=0.350,afade=t=in:st=0:d=1.000,afade=t=out:st=9.000:d=1.000,loudnorm=I=-14:TP=-1.5:LRA=11[outa]'
+        );
+    });
+
+    it('compileClipperRenderPlan merangkai Stage 1-5 penuh dengan indeks input FFmpeg deterministik', () => {
+        const defaultStyle = BUILT_IN_STYLE_PRESETS[0].settings;
+        const segments = [{ sequence: 1, start_seconds: 0, end_seconds: 3.0, text: 'Video viral penuh' }];
+
+        // Input order: 0=main, 1=secondary(dual-video), 2=hook.png, 3=watermark.png, 4=bgm
+        const fullPlan = compileClipperRenderPlan({
+            sourceWidth: 1920,
+            sourceHeight: 1080,
+            durationSeconds: 20,
+            hasAudio: true,
+            supportsAss: true,
+            supportsLoudnorm: true,
+            supportsSidechainCompress: true,
+            hasHookOverlay: true,
+            hasWatermarkOverlay: true,
+            hasBgmAudio: true,
+            secondaryVideo: { width: 1280, height: 720 },
+            segments,
+            style: defaultStyle,
+            exportOptions: {
+                quality: 'standard',
+                aspectRatio: 'dual-video',
+                normalizeAudio: true,
+            },
+            clipperConfig: {
+                speed: 1.0,
+                branding: {
+                    ...mergeClipperConfig().branding,
+                    hookEnabled: true,
+                    hookText: 'Rahasia Viral',
+                    hookDurationSeconds: 4,
+                    watermarkText: '@CreatorID',
+                    progressBarEnabled: true,
+                    progressBarColor: '#FACC15',
+                    progressBarPosition: 'bottom',
+                    punchInEnabled: true,
+                    punchInIntervalSeconds: 5,
+                    punchInScale: 1.1,
+                },
+                audioMix: {
+                    bgmVolume: 0.25,
+                    bgmDucking: true,
+                    bgmFadeSeconds: 1,
+                },
+            },
+        });
+
+        expect(fullPlan.usesSecondaryVideo).toBe(true);
+        expect(fullPlan.usesHookOverlay).toBe(true);
+        expect(fullPlan.usesWatermarkOverlay).toBe(true);
+        expect(fullPlan.usesBgmAudio).toBe(true);
+        expect(fullPlan.filterComplex).toContain('[reframed]split=2[pi_norm][pi_src]');
+        expect(fullPlan.filterComplex).toContain("[v_punch][2:v]overlay=0:0:enable='lte(t,4.000)'[v_hook]");
+        expect(fullPlan.filterComplex).toContain('[v_hook][3:v]overlay=0:0[v_wm]');
+        expect(fullPlan.filterComplex).toContain('[v_wm]drawbox=');
+        expect(fullPlan.filterComplex).toContain('[v_pre_sub]ass=subs.ass:fontsdir=/fonts[outv]');
+        expect(fullPlan.filterComplex).toContain('[4:a]atrim=0:20.000');
+        expect(fullPlan.filterComplex).toContain('sidechaincompress');
+        expect(fullPlan.audioArgs).toEqual(['-map', '[outa]', '-c:a', 'aac', '-b:a', '128k']);
     });
 });

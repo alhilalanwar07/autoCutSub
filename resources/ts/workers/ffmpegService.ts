@@ -1,7 +1,14 @@
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import ffmpegWorkerUrl from './ffmpegClassWorker?worker&url';
 import { toCoiAssetUrl } from './coiAssetUrl';
-import type { ClipperConfig, StylePreset, SubtitleSegment, TimeRange, VideoExportOptions } from '../types';
+import type {
+    BurnExtraMedia,
+    ClipperConfig,
+    StylePreset,
+    SubtitleSegment,
+    TimeRange,
+    VideoExportOptions,
+} from '../types';
 import { normalizeFontFamily } from '../subtitles/srtClient';
 import { DEFAULT_VIDEO_EXPORT_OPTIONS } from './exportOptions';
 import { compileClipperRenderPlan } from './renderPipeline';
@@ -192,6 +199,11 @@ export class FfmpegService {
     async supportsLoudnormFilter(): Promise<boolean> {
         const lines = await this.getFilterLines();
         return lines.some((line) => /\s+loudnorm\s+A->A/i.test(line) || /\bloudnorm\b/i.test(line));
+    }
+
+    async supportsSidechainCompressFilter(): Promise<boolean> {
+        const lines = await this.getFilterLines();
+        return lines.some((line) => /\bsidechaincompress\b/i.test(line));
     }
 
     private async hasAudioStream(inputName: string): Promise<boolean> {
@@ -436,7 +448,8 @@ export class FfmpegService {
         exportOptions?: Partial<VideoExportOptions>,
         clipperConfig?: Partial<ClipperConfig> | null,
         secondaryVideoBlob?: Blob | null,
-        secondaryDimensions?: { width: number; height: number } | null
+        secondaryDimensions?: { width: number; height: number } | null,
+        extraMedia?: BurnExtraMedia | null
     ): Promise<Blob> {
         const nonEmptySegments = segments.filter((s) => s.text.trim() !== '');
         if (nonEmptySegments.length === 0) {
@@ -473,15 +486,29 @@ export class FfmpegService {
             await ffmpeg.writeFile('/fonts/font.ttf', new Uint8Array(await fontResponse.arrayBuffer()));
             await ffmpeg.writeFile(inputName, new Uint8Array(await videoBlob.arrayBuffer()));
 
+            const resolvedSecondaryBlob = extraMedia?.secondaryVideoBlob ?? secondaryVideoBlob ?? null;
+            const resolvedSecondaryDim = extraMedia?.secondaryDimensions ?? secondaryDimensions ?? null;
+            const hookPng = extraMedia?.hookOverlayPng ?? null;
+            const watermarkPng = extraMedia?.watermarkOverlayPng ?? null;
+            const bgmBlob = extraMedia?.bgmAudioBlob ?? null;
+
             const hasAudio = await this.hasAudioStream(inputName);
             const useAss = await this.supportsAssFilter();
             const canLoudnorm =
                 hasAudio && resolvedOptions.normalizeAudio ? await this.supportsLoudnormFilter() : false;
+            const canSidechain =
+                hasAudio && bgmBlob && clipperConfig?.audioMix?.bgmDucking !== false
+                    ? await this.supportsSidechainCompressFilter()
+                    : false;
 
             if (hasAudio && resolvedOptions.normalizeAudio && !canLoudnorm) {
                 onStatus?.(
                     'Filter loudnorm tidak tersedia pada build FFmpeg ini, audio disalin tanpa normalisasi...'
                 );
+            }
+
+            if (hasAudio && bgmBlob && clipperConfig?.audioMix?.bgmDucking !== false && !canSidechain) {
+                onStatus?.('Filter sidechaincompress tidak tersedia, BGM dicampur seimbang (amix)...');
             }
 
             const renderPlan = compileClipperRenderPlan({
@@ -495,28 +522,55 @@ export class FfmpegService {
                 style,
                 exportOptions: resolvedOptions,
                 clipperConfig,
-                secondaryVideo: secondaryDimensions ?? null,
+                secondaryVideo: resolvedSecondaryDim,
+                hasHookOverlay: Boolean(hookPng),
+                hasWatermarkOverlay: Boolean(watermarkPng),
+                hasBgmAudio: Boolean(bgmBlob),
+                supportsSidechainCompress: canSidechain,
             });
 
             const inputArgs = ['-i', inputName];
             if (renderPlan.usesSecondaryVideo) {
-                if (!secondaryVideoBlob) {
+                if (!resolvedSecondaryBlob) {
                     throw new Error(
                         'Pilih video lokal kedua (Gameplay / B-Roll) terlebih dahulu untuk mode Dual-Video.'
                     );
                 }
                 const secExt =
-                    secondaryVideoBlob instanceof File
-                        ? this.extractExtension(secondaryVideoBlob.name, 'mp4')
+                    resolvedSecondaryBlob instanceof File
+                        ? this.extractExtension(resolvedSecondaryBlob.name, 'mp4')
                         : 'mp4';
                 const secondaryInputName = `burn_secondary.${secExt}`;
                 tempFiles.push(secondaryInputName);
                 onStatus?.('Menulis video lokal kedua (Dual-Video) ke memori browser...');
                 await ffmpeg.writeFile(
                     secondaryInputName,
-                    new Uint8Array(await secondaryVideoBlob.arrayBuffer())
+                    new Uint8Array(await resolvedSecondaryBlob.arrayBuffer())
                 );
                 inputArgs.push('-stream_loop', '-1', '-i', secondaryInputName);
+            }
+
+            if (renderPlan.usesHookOverlay && hookPng) {
+                const hookName = 'overlay_hook.png';
+                tempFiles.push(hookName);
+                await ffmpeg.writeFile(hookName, hookPng);
+                inputArgs.push('-i', hookName);
+            }
+
+            if (renderPlan.usesWatermarkOverlay && watermarkPng) {
+                const wmName = 'overlay_watermark.png';
+                tempFiles.push(wmName);
+                await ffmpeg.writeFile(wmName, watermarkPng);
+                inputArgs.push('-i', wmName);
+            }
+
+            if (renderPlan.usesBgmAudio && bgmBlob) {
+                const bgmExt = bgmBlob instanceof File ? this.extractExtension(bgmBlob.name, 'mp3') : 'mp3';
+                const bgmInputName = `burn_bgm.${bgmExt}`;
+                tempFiles.push(bgmInputName);
+                onStatus?.('Menulis audio BGM ke memori browser...');
+                await ffmpeg.writeFile(bgmInputName, new Uint8Array(await bgmBlob.arrayBuffer()));
+                inputArgs.push('-stream_loop', '-1', '-i', bgmInputName);
             }
 
             onStatus?.(
