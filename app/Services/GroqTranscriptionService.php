@@ -5,6 +5,8 @@ namespace App\Services;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class GroqTranscriptionService
 {
@@ -119,10 +121,22 @@ class GroqTranscriptionService
                 );
             }
 
+            $upstreamError = trim((string) data_get($response->json(), 'error.message', ''));
+
+            Log::warning('Groq Whisper API rejected transcription request.', [
+                'status' => $status,
+                'model' => $model,
+                'detail' => $upstreamError !== '' ? Str::limit($upstreamError, 180) : null,
+            ]);
+
+            $detailSuffix = $upstreamError !== ''
+                ? ' (HTTP '.$status.': '.Str::limit($upstreamError, 180).')'
+                : ' (HTTP '.$status.')';
+
             return $this->fallbackResponse(
                 'upstream_request_error',
                 $status,
-                'Permintaan ke Groq API ditolak. Beralih otomatis ke Whisper lokal di browser.'
+                'Permintaan ke Groq API ditolak'.$detailSuffix.'. Beralih otomatis ke Whisper lokal di browser.'
             );
         }
 

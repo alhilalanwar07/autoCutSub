@@ -245,4 +245,38 @@ class TranscribeApiTest extends TestCase
             ->postJson(route('api.transcribe'), ['audio' => $thirdAudio])
             ->assertTooManyRequests();
     }
+
+    public function test_groq_400_bad_request_includes_upstream_error_detail_in_fallback_message(): void
+    {
+        config([
+            'autocutsub.groq.api_key' => 'gsk_test_primary_key',
+            'autocutsub.groq.backup_api_keys' => [],
+            'autocutsub.groq.model' => 'meta-llama/llama-prompt-guard-2-86m',
+        ]);
+
+        Http::fake([
+            'https://api.groq.com/openai/v1/audio/transcriptions' => Http::response([
+                'error' => [
+                    'message' => 'The model `meta-llama/llama-prompt-guard-2-86m` does not support audio transcription.',
+                    'type' => 'invalid_request_error',
+                ],
+            ], 400),
+        ]);
+
+        $user = User::factory()->create();
+        $audio = UploadedFile::fake()->create('sample.mp3', 60, 'audio/mpeg');
+
+        $response = $this->actingAs($user)
+            ->postJson(route('api.transcribe'), ['audio' => $audio, 'language' => 'id'])
+            ->assertOk()
+            ->assertJson([
+                'fallback' => true,
+                'source' => 'fallback',
+                'reason' => 'upstream_request_error',
+                'upstream_status' => 400,
+            ]);
+
+        $this->assertStringContainsString('HTTP 400', (string) $response->json('message'));
+        $this->assertStringContainsString('does not support audio transcription', (string) $response->json('message'));
+    }
 }
