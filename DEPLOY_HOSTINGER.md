@@ -28,7 +28,7 @@ Pastikan direktori berikut sudah terisi sebelum mengunggah:
 - `public/build/manifest.json` beserta seluruh bundle `.js` / `.css` (termasuk chunk worker)
 - `public/vendor/ffmpeg/mt/` (`ffmpeg-core.js`, `ffmpeg-core.wasm`, `ffmpeg-core.worker.js`)
 - `public/vendor/ffmpeg/st/` (`ffmpeg-core.js`, `ffmpeg-core.wasm`)
-- `public/fonts/` (`Poppins-Regular.ttf`, `Poppins-Bold.ttf`, `Lato-Regular.ttf`, `Lato-Bold.ttf`)
+- `public/fonts/` (`Poppins-Regular.ttf`, `Poppins-Bold.ttf`, `Lato-Regular.ttf`, `Lato-Bold.ttf`, `Montserrat-Regular.ttf`, `Montserrat-ExtraBold.ttf`, `Anton-Regular.ttf`, `BebasNeue-Regular.ttf`)
 
 ---
 
