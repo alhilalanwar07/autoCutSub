@@ -113,6 +113,19 @@ php artisan view:cache
 
 Setelah mendaftarkan akun pertama di `/register`, ubah `ALLOW_REGISTRATION=false` di `.env` (jika aplikasi hanya untuk penggunaan pribadi/tim internal) lalu jalankan ulang `php artisan config:cache`.
 
+### Migrasi via Route Browser (Jika Hosting Tanpa SSH)
+
+Jika Shared Hosting tidak menyediakan akses SSH untuk menjalankan `php artisan migrate`:
+
+1. Buka berkas `.env` lewat *File Manager* hPanel dan isi token acak yang kuat:
+   ```dotenv
+   MIGRATE_ROUTE_TOKEN=ganti_dengan_token_acak_panjang_anda
+   ```
+2. Buka di browser:
+   - Jalankan migrasi tertunda: `https://domainanda.com/maintenance/migrate?token=ganti_dengan_token_acak_panjang_anda`
+   - Cek status tabel migrasi: `https://domainanda.com/maintenance/migrate/status?token=ganti_dengan_token_acak_panjang_anda`
+3. Setelah respons JSON menampilkan `"ok": true`, **kosongkan kembali** nilai `MIGRATE_ROUTE_TOKEN=` pada `.env` agar route migrasi terkunci nonaktif (`403`).
+
 ---
 
 ## 6. Verifikasi & Troubleshooting

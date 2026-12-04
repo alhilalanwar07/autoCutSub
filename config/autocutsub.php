@@ -23,4 +23,9 @@ return [
     'clip_discover' => [
         'rate_limit_per_minute' => (int) env('CLIP_DISCOVER_RATE_LIMIT', 10),
     ],
+
+    'maintenance' => [
+        'migrate_token' => (string) env('MIGRATE_ROUTE_TOKEN', ''),
+        'rate_limit_per_minute' => (int) env('MIGRATE_RATE_LIMIT', 10),
+    ],
 ];

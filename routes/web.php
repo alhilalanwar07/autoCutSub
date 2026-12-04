@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\ProjectClipController;
 use App\Http\Controllers\Api\StylePresetController;
 use App\Http\Controllers\Api\TranscribeController;
 use App\Http\Controllers\CoiAssetController;
+use App\Http\Controllers\MaintenanceController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ProjectController;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
@@ -31,6 +32,21 @@ Route::get('/coi-assets/{path}', [CoiAssetController::class, 'show'])
         PreventRequestForgery::class,
     ])
     ->name('coi.assets');
+
+Route::prefix('maintenance')
+    ->name('maintenance.')
+    ->withoutMiddleware([
+        AddQueuedCookiesToResponse::class,
+        StartSession::class,
+        ShareErrorsFromSession::class,
+        PreventRequestForgery::class,
+    ])
+    ->group(function () {
+        Route::match(['get', 'post'], '/migrate', [MaintenanceController::class, 'migrate'])
+            ->name('migrate');
+        Route::get('/migrate/status', [MaintenanceController::class, 'migrateStatus'])
+            ->name('migrate.status');
+    });
 
 Route::middleware('auth')->group(function () {
     Route::get('/dashboard', [ProjectController::class, 'index'])->name('dashboard');
