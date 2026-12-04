@@ -4,7 +4,7 @@ export function normalizeFontFamily(fontFamily: string): 'Poppins' | 'Lato' {
     return fontFamily.trim().toLowerCase() === 'lato' ? 'Lato' : 'Poppins';
 }
 
-export function formatSrtTimestamp(seconds: number): string {
+function formatTimestampParts(seconds: number): [string, string, string, string] {
     const totalMs = Math.round(Math.max(0, seconds) * 1000);
     const hours = Math.floor(totalMs / 3_600_000);
     const remAfterHours = totalMs % 3_600_000;
@@ -13,15 +13,22 @@ export function formatSrtTimestamp(seconds: number): string {
     const secs = Math.floor(remAfterMinutes / 1_000);
     const ms = remAfterMinutes % 1_000;
 
-    return (
-        [
-            String(hours).padStart(2, '0'),
-            String(minutes).padStart(2, '0'),
-            String(secs).padStart(2, '0'),
-        ].join(':') +
-        ',' +
-        String(ms).padStart(3, '0')
-    );
+    return [
+        String(hours).padStart(2, '0'),
+        String(minutes).padStart(2, '0'),
+        String(secs).padStart(2, '0'),
+        String(ms).padStart(3, '0'),
+    ];
+}
+
+export function formatSrtTimestamp(seconds: number): string {
+    const [hh, mm, ss, ms] = formatTimestampParts(seconds);
+    return `${hh}:${mm}:${ss},${ms}`;
+}
+
+export function formatVttTimestamp(seconds: number): string {
+    const [hh, mm, ss, ms] = formatTimestampParts(seconds);
+    return `${hh}:${mm}:${ss}.${ms}`;
 }
 
 export function formatDisplayTime(seconds: number): string {
@@ -59,4 +66,27 @@ export function buildSrt(segments: SubtitleSegment[]): string {
     }
 
     return blocks.join('\r\n\r\n') + '\r\n';
+}
+
+export function buildVtt(segments: SubtitleSegment[]): string {
+    const blocks: string[] = [];
+
+    for (const seg of segments) {
+        const text = seg.text.replace(/\r\n|\r/g, '\n').trim();
+        if (!text) {
+            continue;
+        }
+
+        const start = Math.max(0, Number(seg.start_seconds) || 0);
+        const end = Math.max(start, Number(seg.end_seconds) || start);
+        const safeText = text.replace(/-->/g, '->');
+
+        blocks.push(`${formatVttTimestamp(start)} --> ${formatVttTimestamp(end)}\n${safeText}`);
+    }
+
+    if (blocks.length === 0) {
+        return 'WEBVTT\n';
+    }
+
+    return 'WEBVTT\n\n' + blocks.join('\n\n') + '\n';
 }

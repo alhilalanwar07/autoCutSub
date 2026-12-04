@@ -15,6 +15,8 @@
         data-transcribe-url="{{ route('api.transcribe') }}"
         data-presets-url="{{ route('api.style-presets.index') }}"
         data-export-srt-url="{{ route('projects.export.srt', $project) }}"
+        data-export-vtt-url="{{ route('projects.export.vtt', $project) }}"
+        data-export-txt-url="{{ route('projects.export.txt', $project) }}"
         data-flash-status="{{ session('status') ?? '' }}"
         class="nle-shell"
     >

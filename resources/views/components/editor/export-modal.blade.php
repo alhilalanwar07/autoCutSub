@@ -16,7 +16,7 @@
     <div
         x-show="showExportModal"
         x-transition
-        class="pb-safe relative z-10 w-full rounded-t-2xl border border-slate-800 bg-[#0D1424] p-5 text-slate-100 shadow-2xl sm:max-w-lg sm:rounded-2xl sm:p-6"
+        class="pb-safe relative z-10 max-h-[90dvh] w-full overflow-y-auto rounded-t-2xl border border-slate-800 bg-[#0D1424] p-5 text-slate-100 shadow-2xl sm:max-w-lg sm:rounded-2xl sm:p-6"
     >
         <div class="flex items-center justify-between border-b border-slate-800 pb-3">
             <div>
@@ -41,8 +41,64 @@
                     <span class="mt-0.5 block font-semibold text-white" x-text="cutBlob ? 'Hasil Auto Cut' : (hasActiveVideo ? 'Video Asli' : 'Belum dipilih')"></span>
                 </div>
                 <div>
-                    <span class="block text-[10px] uppercase tracking-wider text-slate-400">Resolusi &amp; Subtitle</span>
-                    <span class="mt-0.5 block font-semibold text-white" x-text="videoWidth + '×' + videoHeight + ' • ' + project.segments.length + ' segmen'"></span>
+                    <span class="block text-[10px] uppercase tracking-wider text-slate-400">Output Video &amp; Subtitle</span>
+                    <span class="mt-0.5 block font-semibold text-white" x-text="exportOutputLabel + ' • ' + project.segments.length + ' cue'"></span>
+                </div>
+            </div>
+
+            <!-- Pengaturan Reframe, Kualitas & Normalisasi Audio -->
+            <div class="space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+                <div class="grid gap-3 sm:grid-cols-2">
+                    <div>
+                        <label for="export-aspect-ratio" class="block text-[11px] font-semibold text-slate-300">
+                            Rasio Layar (Auto-Reframe)
+                        </label>
+                        <select
+                            id="export-aspect-ratio"
+                            name="export_aspect_ratio"
+                            x-model="exportAspectRatio"
+                            class="mt-1 block min-h-[36px] w-full rounded-lg border-slate-700 bg-slate-900 text-xs text-slate-100 focus:border-indigo-500 focus:ring-indigo-500"
+                        >
+                            <option value="original">Rasio Asli Video</option>
+                            <option value="9:16-crop">9:16 Vertical (Center Crop)</option>
+                            <option value="9:16-blur">9:16 Vertical (Latar Blur Fit)</option>
+                            <option value="1:1-crop">1:1 Square (Sosial Feed)</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label for="export-quality-preset" class="block text-[11px] font-semibold text-slate-300">
+                            Preset Kualitas MP4
+                        </label>
+                        <select
+                            id="export-quality-preset"
+                            name="export_quality"
+                            x-model="exportQuality"
+                            class="mt-1 block min-h-[36px] w-full rounded-lg border-slate-700 bg-slate-900 text-xs text-slate-100 focus:border-indigo-500 focus:ring-indigo-500"
+                        >
+                            <option value="fast">Cepat (720p • CRF 25)</option>
+                            <option value="standard">Standar (Seimbang • CRF 22)</option>
+                            <option value="high">Tinggi (1080p • CRF 18)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-between gap-3 border-t border-slate-800/80 pt-2.5">
+                    <div>
+                        <label for="export-normalize-audio" class="block cursor-pointer font-semibold text-slate-200">
+                            Normalisasi Audio (-14 LUFS)
+                        </label>
+                        <span class="block text-[11px] text-slate-400">
+                            Menstabilkan volume vokal agar siap unggah YouTube, Reels &amp; TikTok.
+                        </span>
+                    </div>
+                    <input
+                        id="export-normalize-audio"
+                        name="export_normalize_audio"
+                        type="checkbox"
+                        x-model="exportNormalizeAudio"
+                        class="h-4 w-4 rounded border-slate-600 bg-slate-950 text-indigo-500 focus:ring-indigo-500"
+                    >
                 </div>
             </div>
 
@@ -96,14 +152,55 @@
                 </div>
             </div>
 
-            <!-- Tombol Aksi Ekspor -->
+            <!-- Unduh Subtitle & Transkrip -->
+            <div class="space-y-1.5">
+                <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Unduh Berkas Subtitle &amp; Transkrip
+                </span>
+                <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <button
+                        type="button"
+                        @click="exportSrt()"
+                        class="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-100 transition hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                    >
+                        .SRT
+                    </button>
+                    <button
+                        type="button"
+                        @click="exportVtt()"
+                        class="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-100 transition hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                    >
+                        .VTT
+                    </button>
+                    <button
+                        type="button"
+                        @click="exportAss()"
+                        class="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-100 transition hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                        title="Format gaya penuh + animasi Karaoke untuk Premiere/OBS/Aegisub"
+                    >
+                        .ASS
+                    </button>
+                    <button
+                        type="button"
+                        @click="exportTxt()"
+                        class="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-100 transition hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                        title="Transkrip teks polos tanpa timestamp"
+                    >
+                        .TXT
+                    </button>
+                </div>
+            </div>
+
+            <!-- Tombol Aksi Ekspor Video -->
             <div class="grid gap-2.5 sm:grid-cols-2">
                 <button
                     type="button"
-                    @click="exportSrt()"
-                    class="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-xs font-semibold text-slate-100 transition hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                    @click="downloadCutVideo()"
+                    :disabled="!cutBlob"
+                    class="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                    Unduh Subtitle (.SRT)
+                    <span>Unduh Auto Cut</span>
+                    <span class="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px]">Instan</span>
                 </button>
 
                 <button

@@ -19,6 +19,7 @@ import {
     computeOverlayStyle,
     getOverlayPositionClass,
 } from '../subtitles/overlayStyle';
+import { buildAssContent } from '../subtitles/assBuilder';
 import { SegmentHistory, validateSegment } from '../subtitles/segmentHistory';
 import {
     getActiveWordIndex,
@@ -27,7 +28,7 @@ import {
     smartRebreakSegments,
     type RebreakMode,
 } from '../subtitles/smartRebreak';
-import { buildSrt, formatDisplayTime, normalizeFontFamily } from '../subtitles/srtClient';
+import { buildSrt, buildVtt, formatDisplayTime, normalizeFontFamily } from '../subtitles/srtClient';
 import { mergeAdjacentSegments, parseSrt, replaceInSegments, splitSegment } from '../subtitles/srtParser';
 import {
     buildEffectiveSpeechSegments,
@@ -41,6 +42,8 @@ import type {
     BuiltInStyleTemplate,
     CompactPanelTab,
     EditorEndpoints,
+    ExportAspectRatio,
+    ExportQualityPreset,
     LayoutPreset,
     LeftPanelTab,
     ProjectPayload,
@@ -58,8 +61,20 @@ import type {
     ToastType,
     TranscribeApiResponse,
 } from '../types';
+import { resolveExportProfile } from '../workers/exportOptions';
 import { ffmpegService } from '../workers/ffmpegService';
 import { WhisperWorkerClient } from '../workers/whisperClient';
+
+function triggerBlobDownload(blob: Blob, filename: string): void {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
 
 const AUTO_CUT_PRESETS: AutoCutPreset[] = [
     {
@@ -210,6 +225,9 @@ export interface EditorState {
     showRebreakPanel: boolean;
     showShortcutsModal: boolean;
     showExportModal: boolean;
+    exportQuality: ExportQualityPreset;
+    exportAspectRatio: ExportAspectRatio;
+    exportNormalizeAudio: boolean;
     historyVersion: number;
 
     readonly activeVideoUrl: string | null;
@@ -238,6 +256,7 @@ export interface EditorState {
     readonly showSubtitleTabContent: boolean;
     readonly showAutocutTabContent: boolean;
     readonly showStyleTabContent: boolean;
+    readonly exportOutputLabel: string;
 
     init(): void;
     destroy(): void;
@@ -325,6 +344,10 @@ export interface EditorState {
     saveNewPreset(): Promise<void>;
     deletePreset(presetId: number): Promise<void>;
     exportSrt(): Promise<void>;
+    exportVtt(): Promise<void>;
+    exportTxt(): Promise<void>;
+    exportAss(): Promise<void>;
+    downloadCutVideo(): void;
     burnInMp4(): Promise<void>;
     toggleShortcutsModal(): void;
     closeShortcutsModal(): void;
@@ -340,6 +363,8 @@ export function createEditorComponent(): EditorState {
         transcribeUrl: rootEl?.dataset.transcribeUrl ?? '',
         presetsUrl: rootEl?.dataset.presetsUrl ?? '',
         exportSrtUrl: rootEl?.dataset.exportSrtUrl ?? '',
+        exportVttUrl: rootEl?.dataset.exportVttUrl ?? '',
+        exportTxtUrl: rootEl?.dataset.exportTxtUrl ?? '',
     };
     const initialFlashStatus = rootEl?.dataset.flashStatus?.trim() ?? '';
 
@@ -483,6 +508,9 @@ export function createEditorComponent(): EditorState {
         showRebreakPanel: false,
         showShortcutsModal: false,
         showExportModal: false,
+        exportQuality: 'standard',
+        exportAspectRatio: 'original',
+        exportNormalizeAudio: false,
         historyVersion: 0,
 
         get activeVideoUrl(): string | null {
@@ -677,6 +705,15 @@ export function createEditorComponent(): EditorState {
             return this.layoutPreset === 'desktop'
                 ? this.activeRightTab === 'style'
                 : this.activeCompactTab === 'style';
+        },
+
+        get exportOutputLabel(): string {
+            const profile = resolveExportProfile(this.videoWidth, this.videoHeight, {
+                quality: this.exportQuality,
+                aspectRatio: this.exportAspectRatio,
+                normalizeAudio: this.exportNormalizeAudio,
+            });
+            return `${profile.width}×${profile.height} • CRF ${profile.crf}`;
         },
 
         init(): void {
@@ -2382,13 +2419,81 @@ export function createEditorComponent(): EditorState {
             }
 
             const srtContent = buildSrt(this.project.segments);
-            const blob = new Blob([srtContent], { type: 'text/plain;charset=utf-8' });
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = `${slugifyTitle(this.project.title)}.srt`;
-            link.click();
-            URL.revokeObjectURL(url);
+            triggerBlobDownload(
+                new Blob([srtContent], { type: 'text/plain;charset=utf-8' }),
+                `${slugifyTitle(this.project.title)}.srt`
+            );
+        },
+
+        async exportVtt(): Promise<void> {
+            await this.syncSegmentsNow();
+
+            if (this.endpoints.exportVttUrl) {
+                window.location.href = this.endpoints.exportVttUrl;
+                return;
+            }
+
+            const vttContent = buildVtt(this.project.segments);
+            triggerBlobDownload(
+                new Blob([vttContent], { type: 'text/vtt;charset=utf-8' }),
+                `${slugifyTitle(this.project.title)}.vtt`
+            );
+        },
+
+        async exportTxt(): Promise<void> {
+            await this.syncSegmentsNow();
+
+            if (this.endpoints.exportTxtUrl) {
+                window.location.href = this.endpoints.exportTxtUrl;
+                return;
+            }
+
+            const lines = this.project.segments
+                .map((seg) => seg.text.replace(/\s+/g, ' ').trim())
+                .filter(Boolean);
+            const txtContent = lines.length > 0 ? `${lines.join('\n')}\n` : '';
+            triggerBlobDownload(
+                new Blob([txtContent], { type: 'text/plain;charset=utf-8' }),
+                `${slugifyTitle(this.project.title)}.txt`
+            );
+        },
+
+        async exportAss(): Promise<void> {
+            if (this.project.segments.every((s) => s.text.trim() === '')) {
+                this.pushToast('warning', 'Tambahkan minimal 1 segmen subtitle sebelum mengekspor .ASS.');
+                return;
+            }
+
+            await this.syncSegmentsNow();
+            const profile = resolveExportProfile(this.videoWidth, this.videoHeight, {
+                quality: this.exportQuality,
+                aspectRatio: this.exportAspectRatio,
+                normalizeAudio: this.exportNormalizeAudio,
+            });
+            const assContent = buildAssContent(
+                this.project.segments,
+                this.project.style_preset,
+                profile.width,
+                profile.height
+            );
+            triggerBlobDownload(
+                new Blob([assContent], { type: 'text/plain;charset=utf-8' }),
+                `${slugifyTitle(this.project.title)}${profile.filenameSuffix}.ass`
+            );
+            this.pushToast('success', 'Berkas subtitle .ASS siap diunduh.');
+        },
+
+        downloadCutVideo(): void {
+            if (!this.cutBlob) {
+                this.pushToast(
+                    'warning',
+                    'Jalankan Auto Cut terlebih dahulu untuk mengunduh video hasil potongan.'
+                );
+                return;
+            }
+
+            triggerBlobDownload(this.cutBlob, `${slugifyTitle(this.project.title)}-autocut.mp4`);
+            this.pushToast('success', 'Video hasil Auto Cut mulai diunduh.');
         },
 
         async burnInMp4(): Promise<void> {
@@ -2411,6 +2516,13 @@ export function createEditorComponent(): EditorState {
             this.burnStatus = 'Menyiapkan engine FFmpeg.wasm...';
             this.burnProgress = 5;
 
+            const exportOptions = {
+                quality: this.exportQuality,
+                aspectRatio: this.exportAspectRatio,
+                normalizeAudio: this.exportNormalizeAudio,
+            };
+            const profile = resolveExportProfile(this.videoWidth, this.videoHeight, exportOptions);
+
             try {
                 const outputBlob = await ffmpegService.burnSubtitles(
                     targetBlob,
@@ -2422,17 +2534,14 @@ export function createEditorComponent(): EditorState {
                     },
                     (status) => {
                         this.burnStatus = status;
-                    }
+                    },
+                    exportOptions
                 );
 
-                const url = URL.createObjectURL(outputBlob);
-                const link = document.createElement('a');
-                link.href = url;
-                link.download = `${slugifyTitle(this.project.title)}-subtitled.mp4`;
-                document.body.appendChild(link);
-                link.click();
-                link.remove();
-                window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+                triggerBlobDownload(
+                    outputBlob,
+                    `${slugifyTitle(this.project.title)}${profile.filenameSuffix}-subtitled.mp4`
+                );
 
                 this.project.status = 'exported';
                 await this.saveProjectNow({

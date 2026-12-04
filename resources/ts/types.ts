@@ -81,6 +81,8 @@ export interface EditorEndpoints {
     transcribeUrl: string;
     presetsUrl: string;
     exportSrtUrl: string;
+    exportVttUrl?: string;
+    exportTxtUrl?: string;
 }
 
 export interface SilenceAnalysisResult {
@@ -165,4 +167,13 @@ export interface TimelineMetrics {
     zoom: number;
     pixelsPerSecond: number;
     totalWidthPx: number;
+}
+
+export type ExportQualityPreset = 'fast' | 'standard' | 'high';
+export type ExportAspectRatio = 'original' | '9:16-crop' | '9:16-blur' | '1:1-crop';
+
+export interface VideoExportOptions {
+    quality: ExportQualityPreset;
+    aspectRatio: ExportAspectRatio;
+    normalizeAudio: boolean;
 }

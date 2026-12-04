@@ -311,4 +311,43 @@ class ProjectManagementTest extends TestCase
             ->assertSee('/favicon.svg', false)
             ->assertDontSee('fonts.bunny.net', false);
     }
+
+    public function test_user_can_export_vtt_and_txt_and_other_users_receive_403(): void
+    {
+        $owner = User::factory()->create();
+        $otherUser = User::factory()->create();
+        $project = Project::factory()->for($owner)->create(['title' => 'Episode Podcast Satu']);
+
+        SubtitleSegment::factory()->for($project)->create([
+            'sequence' => 1,
+            'start_seconds' => 0.5,
+            'end_seconds' => 2.5,
+            'text' => 'Halo pendengar setia.',
+        ]);
+        SubtitleSegment::factory()->for($project)->create([
+            'sequence' => 2,
+            'start_seconds' => 3.0,
+            'end_seconds' => 5.5,
+            'text' => 'Mari bahas tips editing.',
+        ]);
+
+        // Export .vtt
+        $vttResponse = $this->actingAs($owner)->get(route('projects.export.vtt', $project));
+        $vttResponse->assertOk();
+        $this->assertStringContainsString('text/vtt', (string) $vttResponse->headers->get('Content-Type'));
+        $this->assertStringContainsString('episode-podcast-satu.vtt', (string) $vttResponse->headers->get('Content-Disposition'));
+        $this->assertStringContainsString("WEBVTT\n\n00:00:00.500 --> 00:00:02.500\nHalo pendengar setia.", $vttResponse->getContent());
+
+        // Export .txt
+        $txtResponse = $this->actingAs($owner)->get(route('projects.export.txt', $project));
+        $txtResponse->assertOk();
+        $this->assertStringContainsString('text/plain', (string) $txtResponse->headers->get('Content-Type'));
+        $this->assertStringContainsString('episode-podcast-satu.txt', (string) $txtResponse->headers->get('Content-Disposition'));
+        $this->assertSame("Halo pendengar setia.\nMari bahas tips editing.\n", $txtResponse->getContent());
+
+        // Unauthorized user cannot download another user's exports
+        $this->actingAs($otherUser)->get(route('projects.export.srt', $project))->assertForbidden();
+        $this->actingAs($otherUser)->get(route('projects.export.vtt', $project))->assertForbidden();
+        $this->actingAs($otherUser)->get(route('projects.export.txt', $project))->assertForbidden();
+    }
 }

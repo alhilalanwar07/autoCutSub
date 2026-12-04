@@ -35,6 +35,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/dashboard', [ProjectController::class, 'index'])->name('dashboard');
     Route::post('/projects', [ProjectController::class, 'store'])->name('projects.store');
     Route::get('/projects/{project}/export/srt', [ProjectController::class, 'exportSrt'])->name('projects.export.srt');
+    Route::get('/projects/{project}/export/vtt', [ProjectController::class, 'exportVtt'])->name('projects.export.vtt');
+    Route::get('/projects/{project}/export/txt', [ProjectController::class, 'exportTxt'])->name('projects.export.txt');
     Route::delete('/projects/{project}', [ProjectController::class, 'destroy'])->name('projects.destroy');
 
     // Cross-Origin Isolation strictly scoped to the editor route for FFmpeg.wasm SharedArrayBuffer + Hugging Face CDN credentialless fetch.

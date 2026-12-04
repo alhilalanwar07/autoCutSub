@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreProjectRequest;
 use App\Models\Project;
 use App\Services\SrtFormatter;
+use App\Services\SubtitleExporter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -102,6 +103,40 @@ class ProjectController extends Controller
         return response($srt, 200, [
             'Content-Type' => 'text/plain; charset=UTF-8',
             'Content-Disposition' => 'attachment; filename="'.$safeFilename.'.srt"',
+        ]);
+    }
+
+    /**
+     * Export the project's stored subtitle segments as a WebVTT (.vtt) download.
+     */
+    public function exportVtt(Project $project, SubtitleExporter $exporter): Response
+    {
+        Gate::authorize('view', $project);
+
+        $project->load('segments');
+        $vtt = $exporter->toVtt($project->segments);
+        $safeFilename = Str::slug($project->title ?: 'autocutsub-subtitle') ?: 'autocutsub-subtitle';
+
+        return response($vtt, 200, [
+            'Content-Type' => 'text/vtt; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="'.$safeFilename.'.vtt"',
+        ]);
+    }
+
+    /**
+     * Export the project's stored subtitle segments as a plain-text transcript (.txt).
+     */
+    public function exportTxt(Project $project, SubtitleExporter $exporter): Response
+    {
+        Gate::authorize('view', $project);
+
+        $project->load('segments');
+        $txt = $exporter->toTxt($project->segments);
+        $safeFilename = Str::slug($project->title ?: 'autocutsub-subtitle') ?: 'autocutsub-subtitle';
+
+        return response($txt, 200, [
+            'Content-Type' => 'text/plain; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="'.$safeFilename.'.txt"',
         ]);
     }
 

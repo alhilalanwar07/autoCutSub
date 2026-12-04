@@ -167,7 +167,8 @@ export function buildDrawtextFilterScript(
     segments: SubtitleSegment[],
     style: StylePreset,
     _width: number,
-    height: number
+    height: number,
+    inputPad = '0:v'
 ): { filterScript: string; textFiles: Array<{ filename: string; content: string }> } {
     const fontSize = clamp(Math.round(style.fontSize || 28), 12, 120);
     const fontColor = normalizeHex(style.primaryColor, '#FFFFFF');
@@ -222,11 +223,11 @@ export function buildDrawtextFilterScript(
     });
 
     if (drawtextNodes.length === 0) {
-        return { filterScript: '[0:v]null[outv]', textFiles: [] };
+        return { filterScript: `[${inputPad}]null[outv]`, textFiles: [] };
     }
 
     return {
-        filterScript: `[0:v]${drawtextNodes.join(',')}[outv]`,
+        filterScript: `[${inputPad}]${drawtextNodes.join(',')}[outv]`,
         textFiles,
     };
 }

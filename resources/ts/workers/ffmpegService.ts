@@ -1,16 +1,22 @@
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import ffmpegWorkerUrl from './ffmpegClassWorker?worker&url';
 import { toCoiAssetUrl } from './coiAssetUrl';
-import type { StylePreset, SubtitleSegment, TimeRange } from '../types';
+import type { StylePreset, SubtitleSegment, TimeRange, VideoExportOptions } from '../types';
 import { buildAssContent, buildDrawtextFilterScript } from '../subtitles/assBuilder';
 import { normalizeFontFamily } from '../subtitles/srtClient';
+import {
+    buildAudioExportArgs,
+    buildVideoTransformGraph,
+    DEFAULT_VIDEO_EXPORT_OPTIONS,
+    resolveExportProfile,
+} from './exportOptions';
 
 export class FfmpegService {
     private ffmpeg: FFmpeg | null = null;
     private loadingPromise: Promise<{ multiThread: boolean }> | null = null;
     private isMultiThread = false;
     private preferMultiThread = false;
-    private assSupportCache: boolean | null = null;
+    private filterListCache: string[] | null = null;
     private logCollector: ((message: string) => void) | null = null;
 
     reset(): void {
@@ -24,7 +30,7 @@ export class FfmpegService {
         }
         this.loadingPromise = null;
         this.isMultiThread = false;
-        this.assSupportCache = null;
+        this.filterListCache = null;
     }
 
     setPreferMultiThread(enabled: boolean): void {
@@ -160,9 +166,9 @@ export class FfmpegService {
         return { multiThread: false };
     }
 
-    async supportsAssFilter(): Promise<boolean> {
-        if (this.assSupportCache !== null) {
-            return this.assSupportCache;
+    private async getFilterLines(): Promise<string[]> {
+        if (this.filterListCache !== null) {
+            return this.filterListCache;
         }
 
         await this.load();
@@ -179,9 +185,18 @@ export class FfmpegService {
             this.logCollector = null;
         }
 
-        const supported = lines.some((line) => /\s+ass\s+V->V/i.test(line) || /\bass\b.*ASS/i.test(line));
-        this.assSupportCache = supported;
-        return supported;
+        this.filterListCache = lines;
+        return lines;
+    }
+
+    async supportsAssFilter(): Promise<boolean> {
+        const lines = await this.getFilterLines();
+        return lines.some((line) => /\s+ass\s+V->V/i.test(line) || /\bass\b.*ASS/i.test(line));
+    }
+
+    async supportsLoudnormFilter(): Promise<boolean> {
+        const lines = await this.getFilterLines();
+        return lines.some((line) => /\s+loudnorm\s+A->A/i.test(line) || /\bloudnorm\b/i.test(line));
     }
 
     private async hasAudioStream(inputName: string): Promise<boolean> {
@@ -422,12 +437,20 @@ export class FfmpegService {
         style: StylePreset,
         dimensions: { width: number; height: number },
         onProgress?: (pct: number) => void,
-        onStatus?: (message: string) => void
+        onStatus?: (message: string) => void,
+        exportOptions?: Partial<VideoExportOptions>
     ): Promise<Blob> {
         const nonEmptySegments = segments.filter((s) => s.text.trim() !== '');
         if (nonEmptySegments.length === 0) {
             throw new Error('Tambahkan minimal 1 segmen subtitle sebelum burn-in MP4.');
         }
+
+        const resolvedOptions: VideoExportOptions = {
+            ...DEFAULT_VIDEO_EXPORT_OPTIONS,
+            ...exportOptions,
+        };
+        const profile = resolveExportProfile(dimensions.width, dimensions.height, resolvedOptions);
+        const transformGraph = buildVideoTransformGraph(profile, resolvedOptions.aspectRatio);
 
         await this.load(undefined, onStatus);
         const ffmpeg = this.requireInstance();
@@ -454,45 +477,33 @@ export class FfmpegService {
             await ffmpeg.writeFile('/fonts/font.ttf', new Uint8Array(await fontResponse.arrayBuffer()));
             await ffmpeg.writeFile(inputName, new Uint8Array(await videoBlob.arrayBuffer()));
 
-            onStatus?.('Merender burn-in subtitle MP4...');
+            onStatus?.(
+                `Merender burn-in subtitle MP4 (${profile.width}×${profile.height}, CRF ${profile.crf})...`
+            );
             const hasAudio = await this.hasAudioStream(inputName);
             const useAss = await this.supportsAssFilter();
+            const canLoudnorm =
+                hasAudio && resolvedOptions.normalizeAudio ? await this.supportsLoudnormFilter() : false;
 
+            if (hasAudio && resolvedOptions.normalizeAudio && !canLoudnorm) {
+                onStatus?.(
+                    'Filter loudnorm tidak tersedia pada build FFmpeg ini, audio disalin tanpa normalisasi...'
+                );
+            }
+
+            let fullFilterGraph = '';
             if (useAss) {
                 tempFiles.push('subs.ass');
-                const assText = buildAssContent(nonEmptySegments, style, dimensions.width, dimensions.height);
+                const assText = buildAssContent(nonEmptySegments, style, profile.width, profile.height);
                 await ffmpeg.writeFile('subs.ass', new TextEncoder().encode(assText));
-
-                const args = [
-                    '-i',
-                    inputName,
-                    '-vf',
-                    'ass=subs.ass:fontsdir=/fonts',
-                    '-c:v',
-                    'libx264',
-                    '-preset',
-                    'ultrafast',
-                    '-crf',
-                    '22',
-                    '-pix_fmt',
-                    'yuv420p',
-                ];
-
-                if (hasAudio) {
-                    args.push('-c:a', 'copy');
-                }
-                args.push('-movflags', '+faststart', outputName);
-
-                const exitCode = await ffmpeg.exec(args);
-                if (exitCode !== 0) {
-                    throw new Error(`FFmpeg gagal melakukan burn-in subtitle ASS (kode ${exitCode}).`);
-                }
+                fullFilterGraph = `${transformGraph};[reframed]ass=subs.ass:fontsdir=/fonts[outv]`;
             } else {
                 const { filterScript, textFiles } = buildDrawtextFilterScript(
                     nonEmptySegments,
                     style,
-                    dimensions.width,
-                    dimensions.height
+                    profile.width,
+                    profile.height,
+                    'reframed'
                 );
 
                 for (const tf of textFiles) {
@@ -500,40 +511,41 @@ export class FfmpegService {
                     await ffmpeg.writeFile(tf.filename, new TextEncoder().encode(tf.content));
                 }
 
-                tempFiles.push('filter_drawtext.txt');
-                await ffmpeg.writeFile('filter_drawtext.txt', new TextEncoder().encode(filterScript));
+                fullFilterGraph = `${transformGraph};${filterScript}`;
+            }
 
-                const args = [
-                    '-i',
-                    inputName,
-                    '-filter_complex_script',
-                    'filter_drawtext.txt',
-                    '-map',
-                    '[outv]',
-                ];
+            tempFiles.push('filter_export.txt');
+            await ffmpeg.writeFile('filter_export.txt', new TextEncoder().encode(fullFilterGraph));
 
-                if (hasAudio) {
-                    args.push('-map', '0:a', '-c:a', 'copy');
-                }
+            const args = [
+                '-i',
+                inputName,
+                '-filter_complex_script',
+                'filter_export.txt',
+                '-map',
+                '[outv]',
+                ...buildAudioExportArgs(
+                    hasAudio,
+                    resolvedOptions.normalizeAudio,
+                    canLoudnorm,
+                    profile.audioBitrate
+                ),
+                '-c:v',
+                'libx264',
+                '-preset',
+                profile.preset,
+                '-crf',
+                String(profile.crf),
+                '-pix_fmt',
+                'yuv420p',
+                '-movflags',
+                '+faststart',
+                outputName,
+            ];
 
-                args.push(
-                    '-c:v',
-                    'libx264',
-                    '-preset',
-                    'ultrafast',
-                    '-crf',
-                    '22',
-                    '-pix_fmt',
-                    'yuv420p',
-                    '-movflags',
-                    '+faststart',
-                    outputName
-                );
-
-                const exitCode = await ffmpeg.exec(args);
-                if (exitCode !== 0) {
-                    throw new Error(`FFmpeg gagal melakukan burn-in subtitle drawtext (kode ${exitCode}).`);
-                }
+            const exitCode = await ffmpeg.exec(args);
+            if (exitCode !== 0) {
+                throw new Error(`FFmpeg gagal melakukan burn-in subtitle MP4 (kode ${exitCode}).`);
             }
 
             const data = await ffmpeg.readFile(outputName);
